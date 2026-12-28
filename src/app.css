@@ -1,0 +1,123 @@
+:root {
+  --spruce: #12312b;
+  --spruce-light: #1d453c;
+  --moss: #8fb3a3;
+  --lichen: #e6efe4;
+  --resin: #ffc53d;
+  --berry: #ff9d8a;
+  --jay: #9bd0ff;
+
+  color-scheme: dark;
+  font: 400 1.0625rem/1.5 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  color: var(--lichen);
+  background: var(--spruce);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  display: grid;
+  gap: 1.25rem;
+  width: min(100%, 30rem);
+  margin: 0 auto;
+  padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(2rem, env(safe-area-inset-bottom));
+}
+
+main > * {
+  min-width: 0;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+h1 {
+  font-size: 2.75rem;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+header {
+  display: grid;
+  gap: 0.75rem;
+}
+
+form {
+  display: grid;
+  gap: 1rem;
+}
+
+label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+input,
+button {
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.6rem 1rem;
+  border: 2px solid var(--moss);
+  border-radius: 0.75rem;
+  font: inherit;
+  color: inherit;
+}
+
+input {
+  background: var(--spruce-light);
+  font-size: 1.25rem;
+}
+
+button {
+  background: transparent;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: var(--resin);
+  background: var(--resin);
+  color: var(--spruce);
+}
+
+button.quiet {
+  border-color: transparent;
+  color: var(--moss);
+  font-weight: 600;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--lichen);
+  outline-offset: 2px;
+}
+
+.code {
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.error {
+  color: var(--berry);
+  font-weight: 600;
+}
