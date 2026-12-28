@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { PGlite } from '@electric-sql/pglite'
-import { fuzzystrmatch } from '@electric-sql/pglite/contrib/fuzzystrmatch'
+import type { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-
-const sql = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+import { createDatabase } from './database.ts'
 
 let template: PGlite
 let db: PGlite
@@ -66,9 +64,7 @@ async function startedGame(target = 5) {
 
 // Migrácia sa spustí raz, každý test potom dostane vlastnú čistú kópiu.
 beforeAll(async () => {
-  template = new PGlite({ extensions: { fuzzystrmatch } })
-  await template.exec(sql('./stub.sql'))
-  await template.exec(sql('../migrations/0001_letokruhy.sql'))
+  template = await createDatabase()
 })
 
 beforeEach(async () => {
@@ -268,6 +264,68 @@ describe('oponovanie', () => {
     await game.act('Oľa', 'leave_room')
     expect((await game.state()).status).toBe('revealed')
   })
+})
+
+describe('uznanie odpovede spoluhráčom', () => {
+  let game: Awaited<ReturnType<typeof startedGame>>
+  beforeEach(async () => {
+    await addSongs(Array.from({ length: 25 }, (_, i) => 1965 + i * 2))
+    game = await startedGame()
+    await game.noChips()
+  })
+
+  it('povie, ktorá časť nesedí, a spoluhráč ju môže raz uznať', async () => {
+    const { artist } = await game.secret()
+    await game.act('Eva', 'place_card', 1, 0, artist, 'niečo úplne iné')
+    expect((await game.state()).turn.result)
+      .toMatchObject({ named: false, artistOk: true, titleOk: false, approvedBy: null })
+    await game.act('Jano', 'approve_answer', 1)
+    await game.act('Oľa', 'approve_answer', 1) // druhé uznanie ďalší žetón nepridá
+    const jano = await game.player('Jano')
+    expect((await game.state()).turn.result).toMatchObject({ named: true, approvedBy: jano.id })
+    expect((await game.player('Eva')).chips).toBe(1)
+    expect(jano.chips).toBe(0)
+  })
+
+  it('vlastnú, prázdnu ani starú odpoveď uznať nejde', async () => {
+    await expect(game.act('Jano', 'approve_answer', 1)).rejects.toThrow('už skončil') // ešte sa neodhalilo
+    await game.act('Eva', 'place_card', 1, 0, 'zle', 'zle')
+    await expect(game.act('Eva', 'approve_answer', 1)).rejects.toThrow('Vlastnú')
+    await game.act('Eva', 'next_turn', 1)
+    await expect(game.act('Jano', 'approve_answer', 1)).rejects.toThrow('už skončil')
+    await game.act('Jano', 'place_card', 2, 0)
+    await expect(game.act('Eva', 'approve_answer', 2)).rejects.toThrow('nenapísal')
+  })
+
+  it('za odpoveď, ktorú uznala hra, sa druhý žetón nedá získať', async () => {
+    const { artist, title } = await game.secret()
+    await game.act('Eva', 'place_card', 1, 0, title, artist) // políčka naopak
+    expect((await game.state()).turn.result).toMatchObject({ named: true, artistOk: true, titleOk: true })
+    await game.act('Jano', 'approve_answer', 1)
+    expect((await game.player('Eva')).chips).toBe(1)
+  })
+})
+
+it('pri oponovaní je vidieť, na koho sa čaká', async () => {
+  await addSongs(Array.from({ length: 25 }, (_, i) => 1965 + i * 2))
+  const game = await startedGame()
+  const waiting = async () => {
+    const { turn, players } = await game.state()
+    return turn.waiting.map((id: string) => players.find((p: any) => p.id === id).name)
+  }
+  expect(await waiting()).toEqual([])
+  await game.act('Eva', 'place_card', 1, 0)
+  expect(await waiting()).toEqual(['Jano', 'Oľa'])
+  await game.act('Jano', 'challenge', 1)
+  expect(await waiting()).toEqual(['Oľa'])
+})
+
+it('aktualizácia sa dá spustiť znova a rozohranú hru nepokazí', async () => {
+  await addSongs(Array.from({ length: 25 }, (_, i) => 1965 + i * 2))
+  const game = await startedGame()
+  const before = await game.state()
+  await db.exec(readFileSync(new URL('../migrations/0002_uznavanie_odpovedi.sql', import.meta.url), 'utf8'))
+  expect(await game.state()).toEqual(before)
 })
 
 describe('priebeh hry', () => {

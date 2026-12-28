@@ -1,14 +1,11 @@
-import { readFileSync } from 'node:fs'
-import { PGlite } from '@electric-sql/pglite'
-import { fuzzystrmatch } from '@electric-sql/pglite/contrib/fuzzystrmatch'
+import type { PGlite } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { createDatabase } from './database.ts'
 
-const db = new PGlite({ extensions: { fuzzystrmatch } })
+let db: PGlite
 
 beforeAll(async () => {
-  for (const path of ['./stub.sql', '../migrations/0001_letokruhy.sql']) {
-    await db.exec(readFileSync(new URL(path, import.meta.url), 'utf8'))
-  }
+  db = await createDatabase()
 })
 
 const value = async (query: string, ...args: unknown[]) =>
@@ -22,6 +19,13 @@ describe('uznanie interpreta a názvu', () => {
     ['Beatles', 'The Beatles', true],
     ['simon and garfunkel', 'Simon & Garfunkel', true],
     ['Eminem', 'Eminem feat. Rihanna', true],
+    ['britny spirs', 'Britney Spears', true],
+    ['koldplay', 'Coldplay', true],
+    ['Aha', 'a-ha', true],
+    ['rolling stouns', 'The Rolling Stones', true],
+    ['ed sheran', 'Ed Sheeran', true],
+    ['guns n roses', "Guns N' Roses", true],
+    ['Eagles', 'The Beatles', false],
     ['ABBA', 'a-ha', false],
     ['Queen', 'Prince', false],
     ['', 'Queen', false],
@@ -35,6 +39,12 @@ describe('uznanie interpreta a názvu', () => {
     ['Satisfaction', "(I Can't Get No) Satisfaction", true],
     ['i cant get no satisfaction', "(I Can't Get No) Satisfaction", true],
     ['Bohemian rapsody', 'Bohemian Rhapsody - Remastered 2011', true],
+    ['baby one more time', '...Baby One More Time', true],
+    ['bejby one more tajm', '...Baby One More Time', true],
+    ['living on a prayer', "Livin' on a Prayer", true],
+    ['beleive', 'Believe', true],
+    ['hey ya', 'Hey Ya!', true],
+    ['Dancing Queen', 'Killer Queen', false],
     ['Hello', 'Help!', false],
     ['Vodka', 'Voda', false],
     ['...', 'Voda', false],

@@ -30,6 +30,15 @@
     if (sound.enabled && room.turn) void sound.sync(room.turn.audio, room.turn.plays)
   })
 
+  const myTurn = $derived(room.status === 'placing' && !!room.me && active?.id === room.me.id)
+  $effect(() => {
+    if (!myTurn) return
+    // upozorní aj toho, kto má práve otvorenú inú kartu alebo mobil na stole
+    document.title = 'Si na ťahu! – Letokruhy'
+    navigator.vibrate?.(200)
+    return () => (document.title = 'Letokruhy')
+  })
+
   async function playAgain() {
     error = ''
     try {
@@ -46,8 +55,10 @@
   }
 </script>
 
-<h1>{heading}</h1>
-<SoundBar player={!!room.me} />
+<div class="top">
+  <h1>{heading}</h1>
+  <SoundBar player={!!room.me} />
+</div>
 
 {#if room.turn}
   {#key `${room.round} ${room.turn.result ? 'result' : room.status}`}
@@ -66,6 +77,7 @@
 
 <section>
   <h2>{finished ? 'Poradie' : 'Osi hráčov'}</h2>
+  <div class="players">
   {#each ranking as player (player.id)}
     <details class={[player.left && 'left']}>
       <summary>
@@ -81,6 +93,7 @@
       <Timeline cards={player.timeline} />
     </details>
   {/each}
+  </div>
   <p class="legend"><span class="chips"></span> žetóny na oponovanie</p>
 </section>
 
@@ -89,6 +102,25 @@
 <style>
   h1 {
     overflow-wrap: anywhere;
+  }
+  .top,
+  .players {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .top {
+    gap: 1.25rem;
+  }
+  @media (min-width: 60rem) {
+    .top {
+      grid-template-columns: 1fr 24rem;
+      align-items: center;
+    }
+    .players {
+      grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+      gap: 0.5rem 2.5rem;
+      align-items: start;
+    }
   }
   section {
     display: grid;

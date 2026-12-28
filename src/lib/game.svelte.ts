@@ -21,6 +21,18 @@ export interface Player {
   timeline: Card[]
 }
 
+export interface Result extends Song {
+  /** komu pripadla kartička */
+  winner: string | null
+  artistGuess: string
+  titleGuess: string
+  artistOk: boolean
+  titleOk: boolean
+  /** odpoveď uznala hra alebo spoluhráč, hráč na ťahu dostal žetón */
+  named: boolean
+  approvedBy: string | null
+}
+
 /** Miesto na osi (position) je počet kartičiek pred ním. */
 export interface Turn {
   /** hráč na ťahu */
@@ -33,8 +45,10 @@ export interface Turn {
   /** koľko milisekúnd ostáva na oponovanie */
   endsIn: number | null
   challenges: { player: string; position: number }[]
+  /** hráči, ktorí ešte môžu oponovať */
+  waiting: string[]
   /** null, kým sa skladba neodhalí */
-  result: (Song & { winner: string | null; named: boolean; artistGuess: string; titleGuess: string }) | null
+  result: Result | null
 }
 
 export interface GameState {
@@ -121,6 +135,8 @@ class Game {
   /** null znamená, že hráč neoponuje */
   challenge = (position: number | null) => this.#actInRound('challenge', { p_position: position })
   skip = () => this.#actInRound('skip_turn')
+  /** Spoluhráč uzná odpoveď, ktorú hra neuznala. */
+  approve = () => this.#actInRound('approve_answer')
   next = () => this.#actInRound('next_turn')
   replay = () => this.#actInRound('replay_song')
 

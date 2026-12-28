@@ -29,6 +29,11 @@ main {
   padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(2rem, env(safe-area-inset-bottom));
 }
 
+/* pri hre treba na počítači miesto pre celú časovú os */
+main.wide {
+  width: min(100%, 84rem);
+}
+
 main > * {
   min-width: 0;
 }

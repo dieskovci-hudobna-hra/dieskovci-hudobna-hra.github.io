@@ -1,9 +1,10 @@
 <script lang="ts">
   // Jedna fáza ťahu. Playing ju pri každej zmene fázy vytvorí nanovo,
   // takže výber miesta ani rozpísaný tip neprejdú do ďalšej.
+  import { onMount } from 'svelte'
   import Countdown from '../lib/Countdown.svelte'
   import { game, type GameState } from '../lib/game.svelte'
-  import Timeline, { type Mark } from '../lib/Timeline.svelte'
+  import Timeline, { describe, type Mark } from '../lib/Timeline.svelte'
 
   let { room }: { room: GameState } = $props()
 
@@ -20,6 +21,7 @@
   const me = $derived(room.players.find((p) => p.id === room.me?.id))
   const mine = $derived(me?.id === active.id)
   const result = $derived(turn.result)
+  const waiting = $derived((turn.waiting ?? []).filter((id) => id !== me?.id).map((id) => name(id)).join(', '))
   const canChallenge = $derived(
     room.status === 'challenging' && !!me && !mine && me.chips > 0 && !room.me?.responded,
   )
@@ -40,6 +42,7 @@
     }
     return list
   })
+  const answered = $derived(!!result && !!(result.artistGuess || result.titleGuess))
   const songAt = $derived(marks.find((m) => m.correct)?.position ?? low)
 
   const gets = (id: string) => (id === me?.id ? 'získavaš ty' : `získava ${name(id)}`)
@@ -50,6 +53,21 @@
     if (result.winner === active.id) return `Poloha sedí. Kartičku ${gets(active.id)}.`
     return `Poloha nesedí, žetón áno. Kartičku ${gets(result.winner)}.`
   })
+
+  let titleInput = $state<HTMLInputElement>()
+  let confirmButton = $state<HTMLButtonElement>()
+
+  // Nová fáza začína hore, tlačidlo z predošlej bolo až pod osou.
+  onMount(() => window.scrollTo(0, 0))
+
+  /** Enter v políčku nesmie omylom potvrdiť polohu, iba prejde ďalej. */
+  function enterMovesTo(target: () => HTMLElement | undefined) {
+    return (event: KeyboardEvent) => {
+      if (event.key !== 'Enter') return
+      event.preventDefault()
+      target()?.focus()
+    }
+  }
 
   async function run(action: () => Promise<void>) {
     busy = true
@@ -71,18 +89,35 @@
 </script>
 
 {#if result}
-  <div class="reveal">
-    <p class="year">{result.year}</p>
-    <p class="title">{result.title}</p>
-    <p>{result.artist}</p>
-  </div>
-  <div role="status">
-    <p><strong>{verdict}</strong></p>
-    {#if result.named}
-      <p>Interpret aj názov sedia. Žetón {gets(active.id)}.</p>
-    {:else if result.artistGuess || result.titleGuess}
-      <p>Tip „{[result.artistGuess, result.titleGuess].filter(Boolean).join(' – ')}“ na žetón nestačí.</p>
-    {/if}
+  <div class="outcome">
+    <div class="reveal">
+      <p class="year">{result.year}</p>
+      <p class="title">{result.title}</p>
+      <p>{result.artist}</p>
+    </div>
+    <div class="verdict">
+      <p role="status"><strong>{verdict}</strong></p>
+      {#if answered}
+        <dl>
+          <dt>Interpret</dt>
+          <dd class={[result.artistOk && 'ok']}>{result.artistGuess || 'bez odpovede'} {result.artistOk ? '✓' : '✕'}</dd>
+          <dt>Názov</dt>
+          <dd class={[result.titleOk && 'ok']}>{result.titleGuess || 'bez odpovede'} {result.titleOk ? '✓' : '✕'}</dd>
+        </dl>
+        {#if result.approvedBy}
+          <p role="status">Odpoveď uznáva {name(result.approvedBy)}. Žetón {gets(active.id)}.</p>
+        {:else if result.named}
+          <p role="status">Odpoveď je správna. Žetón {gets(active.id)}.</p>
+        {:else if room.status === 'revealed'}
+          {#if mine}
+            <p>Hra odpoveď neuznala. Ak je podľa ostatných správna, môžu ju uznať oni.</p>
+          {:else if me}
+            <p>Hra odpoveď neuznala. Je podľa teba správna?</p>
+            <button disabled={busy} onclick={() => run(game.approve)}>Uznať odpoveď a dať žetón</button>
+          {/if}
+        {/if}
+      {/if}
+    </div>
   </div>
   <Timeline {cards} {marks} song={result} {songAt} />
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -94,17 +129,17 @@
 {:else if room.status === 'placing'}
   {#if mine}
     <form onsubmit={confirm}>
-      <p>Ťukni, kam na tvojej osi pesnička patrí. Ak ju poznáš, pod osou napíš interpreta a názov.</p>
+      <p>Kam na tvojej osi pesnička patrí? Ak ju poznáš, pod osou napíš interpreta a názov.</p>
       <Timeline {cards} choice="kartička" bind:selected />
       <fieldset>
         <legend>Poznáš ju? Za interpreta aj názov je žetón.</legend>
-        <label>Interpret <input autocomplete="off" maxlength="80" bind:value={artist} /></label>
-        <label>Názov <input autocomplete="off" maxlength="80" bind:value={title} /></label>
+        <label>Interpret <input autocomplete="off" maxlength="80" bind:value={artist} onkeydown={enterMovesTo(() => titleInput)} /></label>
+        <label>Názov <input autocomplete="off" maxlength="80" bind:value={title} bind:this={titleInput} onkeydown={enterMovesTo(() => confirmButton)} /></label>
       </fieldset>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="actions">
-        <button class="primary" disabled={busy || selected === null}>
-          {selected === null ? 'Najprv vyber miesto' : 'Potvrdiť polohu'}
+        <button class="primary" bind:this={confirmButton} disabled={busy || selected === null}>
+          {selected === null ? 'Najprv vyber miesto' : `Potvrdiť polohu ${describe(cards, selected)}`}
         </button>
       </div>
     </form>
@@ -124,12 +159,13 @@
     {:else if mine}
       Ostatní teraz môžu tvojej polohe oponovať.
     {:else if room.me?.responded}
-      Hotovo, čaká sa na ostatných.
+      Hotovo.
     {:else if me}
       Nemáš žetón, tentoraz oponovať nemôžeš.
     {:else}
       Kto si myslí, že pesnička patrí inam, môže tam položiť žetón.
     {/if}
+    {#if waiting}Čaká sa na: {waiting}.{/if}
   </p>
   <Timeline {cards} {marks} choice={canChallenge ? 'žetón' : null} bind:selected />
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -161,6 +197,33 @@
     line-height: 1;
     letter-spacing: -0.03em;
   }
+  .verdict {
+    display: grid;
+    align-content: center;
+    gap: 0.75rem;
+  }
+  .verdict strong {
+    font-size: 1.25rem;
+    line-height: 1.3;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+  }
+  dt {
+    color: var(--moss);
+  }
+  dd {
+    margin: 0;
+    font-weight: 700;
+    color: var(--berry);
+    overflow-wrap: anywhere;
+  }
+  dd.ok {
+    color: var(--lichen);
+  }
   .title {
     margin-top: 0.5rem;
     font-size: 1.375rem;
@@ -190,5 +253,31 @@
   }
   .actions button:not(.primary) {
     background: var(--spruce);
+  }
+  .outcome {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  @media (min-width: 60rem) {
+    .outcome {
+      grid-template-columns: minmax(20rem, 2fr) 3fr;
+      gap: 2rem;
+    }
+    .verdict button {
+      justify-self: start;
+      width: auto;
+    }
+    fieldset {
+      grid-template-columns: 1fr 1fr;
+      width: min(100%, 48rem);
+      margin: 0 auto;
+    }
+    .actions {
+      justify-content: center;
+    }
+    .actions button {
+      max-width: 24rem;
+    }
   }
 </style>

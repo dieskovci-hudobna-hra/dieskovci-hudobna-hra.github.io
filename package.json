@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "hudba": "node --env-file-if-exists=.env.hudba scripts/hudba.ts",
+    "hudba:nahraj": "node --env-file-if-exists=.env.hudba scripts/hudba.ts nahraj"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",

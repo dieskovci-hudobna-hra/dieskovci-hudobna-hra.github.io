@@ -22,10 +22,10 @@
   })
 </script>
 
-<main>
+<main class={[game.state && game.state.status !== 'lobby' && 'wide']}>
   {#if !configured}
     <h1>Letokruhy</h1>
-    <p>Stránka funguje, ešte ju treba prepojiť so Supabase. Postup je v súbore README.</p>
+    <p>Stránka funguje, ale chýba jej adresa a verejný kľúč projektu v Supabase.</p>
   {:else if session === null}
     <Login />
   {:else if session === undefined || game.restoring}
