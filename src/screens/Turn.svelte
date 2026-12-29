@@ -5,6 +5,7 @@
   import { prefersReducedMotion } from 'svelte/motion'
   import Countdown from '../lib/Countdown.svelte'
   import { game, type GameState } from '../lib/game.svelte'
+  import Rings from '../lib/Rings.svelte'
   import Timeline, { type Mark } from '../lib/Timeline.svelte'
 
   let { room }: { room: GameState } = $props()
@@ -20,7 +21,8 @@
   const me = $derived(room.players.find((p) => p.id === room.me?.id))
   const mine = $derived(me?.id === active.id)
   const result = $derived(turn.result)
-  const waiting = $derived((turn.waiting ?? []).filter((id) => id !== me?.id).map((id) => name(id)).join(', '))
+  const waiting = $derived(room.players.filter((p) => p.id !== me?.id && turn.waiting?.includes(p.id)))
+  const winner = $derived(room.players.find((p) => p.id === result?.winner))
   // „Nenačítala sa“: hlásenie platí, až keď ho potvrdí každý, kto je v hre
   const reported = $derived(turn.reported ?? [])
   const reporters = $derived(room.players.filter((p) => !p.left && reported.includes(p.id)))
@@ -59,6 +61,25 @@
   const praise = $derived.by(() => {
     if (!result?.named) return ''
     return `${result.approvedBy ? 'Uznané, ' : ''}${mine ? '' : `${active.name} `}+1 žetón`
+  })
+
+  // Kto čaká, vidí naživo, čo hráč na ťahu robí. Čo píše, sa neposiela.
+  const activity = $derived(game.activity?.round === room.round ? game.activity : null)
+  const watchedAt = $derived.by(() => {
+    const at = activity?.position ?? null
+    return at !== null && at >= 0 && at <= cards.length ? at : null
+  })
+  const doing = $derived(activity?.typing ? 'Píše odpoveď' : watchedAt !== null ? 'Vyberá miesto' : 'Počúva')
+
+  let typing = $state(false)
+  let pause: ReturnType<typeof setTimeout> | undefined
+  function writes() {
+    typing = true
+    clearTimeout(pause)
+    pause = setTimeout(() => (typing = false), 1500)
+  }
+  $effect(() => {
+    if (mine && room.status === 'placing') game.share(selected, typing)
   })
 
   /** Líšiť sa môžu iba veľkosťou písmen. */
@@ -126,6 +147,13 @@
   </dd>
 {/snippet}
 
+{#snippet activityOf(players: typeof room.players, text: string)}
+  <p class="busy">
+    {#each players as player (player.id)}<Rings rings={player.timeline.length} seed={player.name} size={36} busy />{/each}
+    {#key text}<span>{text}</span>{/key}
+  </p>
+{/snippet}
+
 {#snippet options()}
   {#if me}
     <div class="options">
@@ -166,7 +194,10 @@
         <p>{result.artist}</p>
       </div>
       <div class="verdict">
-        <p role="status"><strong>{verdict}</strong></p>
+        <p class="won" role="status">
+          {#if winner}<Rings rings={winner.timeline.length} seed={winner.name} size={56} grow />{/if}
+          <strong>{verdict}</strong>
+        </p>
         {#if answered}
           <dl>
             {@render answer('Interpret', result.artistGuess, result.artist, result.artistOk)}
@@ -194,8 +225,8 @@
         {@render options()}
         <Timeline {cards} choice="kartička" bind:selected />
         <div class="guess">
-          <label>Interpret <input autocomplete="off" maxlength="80" bind:value={artist} onkeydown={enterMovesTo(() => titleInput)} /></label>
-          <label>Názov <input autocomplete="off" maxlength="80" bind:value={title} bind:this={titleInput} onkeydown={enterMovesTo(() => confirmButton)} /></label>
+          <label>Interpret <input autocomplete="off" maxlength="80" bind:value={artist} oninput={writes} onkeydown={enterMovesTo(() => titleInput)} /></label>
+          <label>Názov <input autocomplete="off" maxlength="80" bind:value={title} bind:this={titleInput} oninput={writes} onkeydown={enterMovesTo(() => confirmButton)} /></label>
         </div>
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <div class="actions">
@@ -205,8 +236,11 @@
         </div>
       </form>
     {:else}
-      {@render options()}
-      <Timeline {cards} />
+      <div class="watch">
+        {@render activityOf([active], doing)}
+        {@render options()}
+      </div>
+      <Timeline {cards} live={{ position: watchedAt, label: active.name }} />
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       {#if room.me?.host}
         <button class="quiet" disabled={busy} onclick={() => run(game.skip)}>Preskočiť tento ťah</button>
@@ -214,8 +248,10 @@
     {/if}
   {:else}
     {@render countdown('Čas na oponovanie', 'jay')}
-    {#if waiting}<p>Čaká sa na: {waiting}</p>{/if}
-    <Timeline {cards} {marks} choice={canChallenge ? 'žetón' : null} bind:selected />
+    {#if waiting.length}
+      {@render activityOf(waiting, `${names(waiting)} ${waiting.length > 1 ? 'rozmýšľajú' : 'rozmýšľa'}`)}
+    {/if}
+    <Timeline {cards} {marks} choice={canChallenge ? 'žetón' : null} bind:selected follow />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if canChallenge}
       <div class="actions">
@@ -325,6 +361,30 @@
     font-size: 1.375rem;
     font-weight: 700;
     line-height: 1.2;
+  }
+  .watch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+  .busy,
+  .won {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .busy {
+    font-weight: 700;
+  }
+  .busy span {
+    animation: fade-in 0.3s;
+  }
+  .won {
+    flex-wrap: nowrap;
+    gap: 0.75rem;
   }
   .options {
     display: flex;

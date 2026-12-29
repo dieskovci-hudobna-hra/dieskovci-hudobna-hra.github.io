@@ -70,6 +70,14 @@ export interface GameState {
   me: { id: string; host: boolean; responded: boolean } | null
 }
 
+/** Čo robí hráč na ťahu, kým háda. Ostatní to vidia naživo, nikdy však to, čo píše. */
+export interface Activity {
+  round: number
+  /** kam práve dáva kartičku; null, kým je mimo osi */
+  position: number | null
+  typing: boolean
+}
+
 interface Seat {
   code: string
   /** chýba, ak je zariadenie iba reproduktor */
@@ -97,6 +105,7 @@ class Game {
   restoreError = $state('')
   /** koniec fázy v čase performance.now(), hodiny mobilov sa totiž líšia */
   deadline = $state(0)
+  activity = $state.raw<Activity | null>(null)
 
   #seat: Seat | null = null
   #channel: RealtimeChannel | null = null
@@ -104,6 +113,8 @@ class Game {
   #poll: ReturnType<typeof setInterval> | undefined
   #finish: ReturnType<typeof setTimeout> | undefined
   #wakeLock: WakeLockSentinel | undefined
+  #doing: Activity | null = null
+  #telling: ReturnType<typeof setTimeout> | undefined
 
   /** Vráti hráča do rozohranej hry, napríklad po obnovení stránky. */
   restore = async () => {
@@ -152,6 +163,28 @@ class Game {
   next = () => this.#actInRound('next_turn')
   replay = () => this.#actInRound('replay_song')
 
+  /** Hráč na ťahu ukáže ostatným, čo práve robí. */
+  share(position: number | null, typing: boolean) {
+    if (!this.state) return
+    this.#doing = { round: this.state.round, position, typing }
+    // pri ťahaní sa miesto mení rýchlo, stačí niekoľko správ za sekundu
+    this.#telling ??= setTimeout(() => {
+      this.#telling = undefined
+      this.#tell()
+    }, 120)
+  }
+
+  #tell() {
+    const doing = this.#doing
+    if (!this.#live || !doing || this.state?.status !== 'placing' || doing.round !== this.state.round) return
+    void this.#channel?.send({ type: 'broadcast', event: 'activity', payload: doing })
+  }
+
+  #watch({ round, position, typing }: Partial<Activity> = {}) {
+    if (typeof round !== 'number') return
+    this.activity = { round, position: Number.isInteger(position) ? position! : null, typing: typing === true }
+  }
+
   async leave() {
     const token = this.#seat?.token
     this.#close()
@@ -193,6 +226,7 @@ class Game {
         { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${id}` },
         () => void this.#refreshQuietly(),
       )
+      .on('broadcast', { event: 'activity' }, ({ payload }) => this.#watch(payload))
       .subscribe((status) => {
         this.#live = status === 'SUBSCRIBED'
         if (this.#live) void this.#refreshQuietly()
@@ -201,6 +235,7 @@ class Game {
     // Keď živé spojenie vypadne, stav sa aspoň pravidelne načíta.
     this.#poll = setInterval(() => {
       if (!this.#live && !document.hidden) void this.#refreshQuietly()
+      this.#tell() // aj pre toho, kto sa medzitým pripojil alebo odomkol mobil
     }, POLL_MS)
     document.addEventListener('visibilitychange', this.#wake)
     void this.#keepScreenOn()
@@ -209,6 +244,10 @@ class Game {
   #close() {
     clearInterval(this.#poll)
     clearTimeout(this.#finish)
+    clearTimeout(this.#telling)
+    this.#telling = undefined
+    this.#doing = null
+    this.activity = null
     document.removeEventListener('visibilitychange', this.#wake)
     if (this.#channel) void supabase.removeChannel(this.#channel)
     void this.#wakeLock?.release()

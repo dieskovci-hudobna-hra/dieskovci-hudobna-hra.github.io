@@ -31,18 +31,24 @@
     follow = false,
     choice = null,
     selected = $bindable(null),
+    live = null,
   }: {
     cards: Card[]
     marks?: Mark[]
     /** odhalená skladba a miesto, kam patrí */
     song?: Song | null
     songAt?: number
-    /** po odhalení posunúť stránku k osi */
+    /** posunúť stránku k tomu, čo je na osi nové */
     follow?: boolean
     /** čo hráč práve ukladá; null, ak si os iba pozerá */
     choice?: 'kartička' | 'žetón' | null
     selected?: number | null
+    /** kartička, ktorú naživo ukladá iný hráč */
+    live?: { position: number | null; label: string } | null
   } = $props()
+
+  /** kde je kartička, ktorá sa práve ukladá; null, kým je mimo osi */
+  const spot = $derived(live ? live.position : selected)
 
   const slots = $derived(
     Array.from({ length: cards.length + 1 }, (_, position) => ({
@@ -148,7 +154,7 @@
     if (list) view = { left: list.scrollLeft, width: list.clientWidth, full: list.scrollWidth }
   }
   $effect(() => {
-    void [width, cards, selected, marks, song]
+    void [width, cards, spot, marks, song]
     measure()
   })
 
@@ -165,9 +171,14 @@
     box: DOMRect
     icon: DOMRect
   }
+  /** poloha na stránke, nie v okne, aby prelet neskazilo posúvanie stránky */
+  function onPage(element: Element) {
+    const { x, y, width, height } = element.getBoundingClientRect()
+    return new DOMRect(x + scrollX, y + scrollY, width, height)
+  }
   const place = (element: Element): Spot => ({
-    box: element.getBoundingClientRect(),
-    icon: (element.querySelector('.icon') ?? element).getBoundingClientRect(),
+    box: onPage(element),
+    icon: onPage(element.querySelector('.icon') ?? element),
   })
 
   /** Kartička preletí z miesta `from` na to, kde práve je. Letí jej kópia, naozajstná už čaká v cieli. */
@@ -177,7 +188,7 @@
     if (!ghost || !flyer || !icon || still()) return
     const to = place(ghost)
     if (Math.hypot(from.icon.x - to.icon.x, from.icon.y - to.icon.y) < 2) return
-    const timing = { duration: 280, easing: EASE }
+    const timing = { duration: 420, easing: EASE }
     const px = (n: number) => `${n}px`
     for (const element of [flyer, icon]) for (const a of element.getAnimations()) a.cancel()
     flyer.animate(
@@ -185,6 +196,12 @@
         visibility: 'visible', left: px(box.x), top: px(box.y), width: px(box.width), height: px(box.height),
       })),
       timing,
+    )
+    // cestou sa nadvihne a po dopade sa okolo nej rozíde kruh
+    flyer.animate([{ scale: 1 }, { scale: 1.07 }, { scale: 1 }], timing)
+    ghost.animate(
+      [{ boxShadow: '0 0 0 0 var(--slot)' }, { boxShadow: '0 0 0 0.875rem transparent' }],
+      { delay: timing.duration - 40, duration: 600, easing: 'ease-out' },
     )
     icon.animate(
       [from, to].map((s) => ({
@@ -201,7 +218,7 @@
 
   const items = () => [...list.children]
   $effect.pre(() => {
-    void selected
+    void spot
     untrack(() => {
       if (!list) return
       const ghost = flyer?.getAnimations().length ? flyer : axis.querySelector('.ghost')
@@ -211,14 +228,43 @@
       }
     })
   })
+  /** kedy si pozorovateľ naposledy sám posúval stránku */
+  let handled = -Infinity
   $effect(() => {
-    void selected
+    if (!live) return
+    const note = () => (handled = performance.now())
+    const events = ['pointerdown', 'touchmove', 'wheel'] as const
+    for (const event of events) addEventListener(event, note, { passive: true })
+    return () => {
+      for (const event of events) removeEventListener(event, note)
+    }
+  })
+
+  /** Pozorovateľovi ide stránka za kartičkou, ak si ju práve neposúva sám. */
+  function watchCard(card: Element) {
+    if (spot === null || performance.now() - handled < 4000) return
+    const box = card.getBoundingClientRect()
+    const row = list.getBoundingClientRect()
+    if (box.left < row.left || box.right > row.right) center(card)
+    if (box.top < 56 || box.bottom > innerHeight - 56) {
+      scrollBy({ top: box.top + box.height / 2 - innerHeight / 2, behavior: still() || document.hidden ? 'auto' : 'smooth' })
+    }
+  }
+
+  $effect(() => {
+    void spot
     untrack(() => {
       const was = before
       before = null
       if (!was) return
-      if (!drag) axis.querySelector('.ghost')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      if (still()) return
+      const ghost = axis.querySelector('.ghost')
+      if (ghost && live) watchCard(ghost)
+      else if (!drag) ghost?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (still()) {
+        // bez pohybu, ale zmenu aj tak treba vidieť
+        if (!drag) ghost?.animate([{ opacity: 0 }, { opacity: 1 }], 400)
+        return
+      }
       // pri ťahaní je kartička pod prstom, preletí až po pustení
       if (!drag && was.ghost) fly(was.ghost)
       // ostatné sa plynulo rozostúpia
@@ -232,7 +278,7 @@
       })
       for (const { item, x, y } of moves) {
         const shift = item.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], {
-          duration: 220, easing: EASE, id: 'shift',
+          duration: 320, easing: EASE, id: 'shift',
         })
         shift.onfinish = measure // posunuté kartičky na chvíľu predĺžia aj obsah osi
       }
@@ -265,8 +311,8 @@
     const spots = spotsOf(fresh)
 
     const wrong = marks.some((m) => !m.chip && m.correct === false)
-    const duration = wrong ? 1250 : 800
-    const wait = wrong ? 0.5 : 0.4 // dovtedy kartička stojí na mieste tipu
+    const duration = wrong ? 1700 : 900
+    const wait = wrong ? 0.45 : 0.4 // dovtedy kartička stojí na mieste tipu
     const animations = items().flatMap((item) => {
       const now = item.getBoundingClientRect()
       const from = item === fresh ? start : old.get(item)
@@ -342,8 +388,8 @@
   }
 
   /** kde na stránke je tip hráča a správne miesto */
-  function spotsOf(fresh: Element) {
-    const boxes = [fresh, list.querySelector('.mark:not(.chip)') ?? fresh].map((e) => e.getBoundingClientRect())
+  function spotsOf(target: Element) {
+    const boxes = [target, list.querySelector('.mark:not(.chip)') ?? target].map((e) => e.getBoundingClientRect())
     return {
       top: Math.min(...boxes.map((box) => box.top)) + scrollY,
       bottom: Math.max(...boxes.map((box) => box.bottom)) + scrollY,
@@ -356,8 +402,10 @@
     const fresh = list.querySelector<HTMLElement>('.fresh')
     if (fresh && revealing) return reveal(fresh)
     const target = fresh ?? list.querySelector('.mark')
-    if (target) center(target)
-    if (fresh) return whenSeen(spotsOf(fresh), () => {})
+    if (!target) return
+    center(target)
+    if (fresh) fresh.animate([{ opacity: 0 }, { opacity: 0 }, { opacity: 1 }], 1200) // obmedzený pohyb
+    return whenSeen(spotsOf(target), () => {})
   })
 
   /** kde na jazdci drží ukazovateľ; null, ak ho nedrží */
@@ -391,7 +439,7 @@
 {/snippet}
 
 <div
-  class={['axis', choice === 'žetón' && 'for-token', choice && !touched && !drag && 'hint']}
+  class={['axis', choice === 'žetón' && 'for-token', choice && !touched && !drag && 'hint', live && 'watching']}
   role="group"
   aria-label="Časová os"
   bind:this={axis}
@@ -414,13 +462,17 @@
   {:else if choice}
     <!-- prázdne miesto, kam sa dá kartička potiahnuť späť; os vďaka nemu pri výbere neposkočí -->
     <div class="tray"></div>
+  {:else if live}
+    <div class={['tray', spot === null && 'ghost live']} aria-hidden="true">
+      {#if spot === null}<span class="icon">?</span>{/if}
+    </div>
   {/if}
 
   <div class="board" bind:this={board}>
     <p class="end older">staršie</p>
     <ol bind:this={list} bind:clientWidth={width} onscroll={measure}>
       {#each slots as { position, card, marks: here } (position)}
-        <li class={['slot', choice && 'open', here.length && 'marked']}>
+        <li class={['slot', choice && 'open', (here.length || (live && spot === position)) && 'marked']}>
           {#each here as mark (mark.label)}
             <div
               class={[
@@ -454,6 +506,11 @@
               >
                 <span class="plus">+</span>
               </button>
+            {:else if live && spot === position}
+              <div class="ghost live">
+                <span class="icon" aria-hidden="true">?</span>
+                <span>{live.label}</span>
+              </div>
             {/if}
           {/each}
         </li>
@@ -487,7 +544,7 @@
     bind:this={held}
   >?</div>
 {/if}
-{#if choice}
+{#if choice || live}
   <div class={['flyer', choice === 'žetón' && 'token']} aria-hidden="true" bind:this={flyer}><span class="icon">?</span></div>
 {/if}
 
@@ -498,7 +555,7 @@
     display: grid;
     gap: 0.75rem;
     --slot: var(--resin);
-    --toward-axis: 0.375rem;
+    --toward-axis: 0.625rem;
   }
   .for-token {
     --slot: var(--jay);
@@ -730,12 +787,33 @@
     border-radius: 50%;
     background: var(--jay);
   }
+  .live {
+    border-radius: 0.75rem;
+    font-weight: 700;
+    cursor: default;
+    touch-action: auto;
+    overflow-wrap: anywhere;
+  }
+  /* kým druhý hráč háda, kartička žije aj vtedy, keď ňou práve nehýbe */
+  .live .icon {
+    animation: think 1.4s ease-in-out infinite;
+  }
+  @keyframes think {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  /* miesto pre kartičku je pripravené vopred, aby obsah pod osou neposkočil */
+  .watching ol:not(:has(.live)) {
+    padding-bottom: 2.875rem;
+  }
   .flyer {
-    position: fixed;
+    position: absolute;
     z-index: 10;
     visibility: hidden; /* ukáže ju iba prelet */
     border-radius: 0.75rem;
     background: var(--resin);
+    box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.45);
     font-weight: 700;
     pointer-events: none;
   }
@@ -760,7 +838,10 @@
         glow 1.8s ease-in-out calc(0.35s + var(--order) * 0.12s) infinite;
     }
     .landing {
-      animation: land 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+      animation: land 0.6s 0.3s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+    }
+    .tray.live {
+      animation: hover 2.6s ease-in-out infinite;
     }
     .judged {
       transition: opacity 0.25s;
@@ -772,6 +853,16 @@
   @keyframes nudge {
     50% {
       transform: translateY(var(--toward-axis));
+    }
+  }
+  /* druhý hráč ešte len rozmýšľa, kam s ňou */
+  @keyframes hover {
+    0%,
+    100% {
+      transform: translateX(-0.375rem) rotate(-0.6deg);
+    }
+    50% {
+      transform: translateX(0.375rem) rotate(0.6deg);
     }
   }
   @keyframes appear {
@@ -790,7 +881,7 @@
   @keyframes land {
     from {
       opacity: 0;
-      transform: translateY(-1.25rem);
+      transform: translateY(-2rem) scale(1.25);
     }
   }
   @keyframes pop {
@@ -845,6 +936,9 @@
       overflow-x: auto;
       scrollbar-width: none; /* nahrádza ho .bar */
       scroll-padding-inline: 8rem; /* pri vybranom mieste vidno aj susednú kartičku */
+    }
+    .watching ol:not(:has(.live)) {
+      padding-bottom: 0.3125rem;
     }
     /* popisy koncov idú nad os, jeden vľavo a druhý vpravo */
     .end {

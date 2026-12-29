@@ -1,6 +1,14 @@
 <script lang="ts">
   // Prierez kmeňom. Každý má podľa semienka (mena) trochu iný tvar.
-  let { rings, seed = 'letokruhy', size = 48 }: { rings: number; seed?: string; size?: number } = $props()
+  let { rings, seed = 'letokruhy', size = 48, busy = false, grow = false }: {
+    rings: number
+    seed?: string
+    size?: number
+    /** hráč práve niečo robí, letokruhy sa vlnia */
+    busy?: boolean
+    /** posledný letokruh práve pribudol */
+    grow?: boolean
+  } = $props()
 
   const STEPS = 48
 
@@ -29,10 +37,18 @@
   )
 </script>
 
-<svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
+<svg class={[busy && 'busy']} viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
   <path d={ring(8)} fill="currentColor" />
-  {#each paths as d}
-    <path {d} fill="none" stroke="currentColor" stroke-width={rings > 10 ? 1.6 : 2.6} />
+  {#each paths as d, i}
+    <path
+      {d}
+      class={['ring', grow && i === rings - 1 && 'new']}
+      style:--i={i % 6}
+      pathLength="1"
+      fill="none"
+      stroke="currentColor"
+      stroke-width={rings > 10 ? 1.6 : 2.6}
+    />
   {/each}
 </svg>
 
@@ -41,5 +57,27 @@
     display: block;
     flex: none;
     color: var(--resin);
+  }
+  /* mení sa iba priehľadnosť, preto to môže ostať aj pri obmedzenom pohybe */
+  .busy .ring {
+    animation: wave 1.4s ease-in-out calc(var(--i) * 0.16s) infinite;
+  }
+  @keyframes wave {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.15;
+    }
+  }
+  .new {
+    stroke-dasharray: 1;
+    animation: draw 1.1s 1.4s ease-in-out backwards;
+  }
+  @keyframes draw {
+    from {
+      stroke-dashoffset: 1;
+    }
   }
 </style>
