@@ -7,7 +7,10 @@ const SILENCE = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYA
 class Sound {
   /** Hrá hudba na tomto zariadení? V jednej miestnosti má hrať iba jedno. */
   enabled = $state(localStorage.getItem(STORAGE_KEY) === '1')
-  status = $state<'idle' | 'loading' | 'playing' | 'blocked' | 'failed'>('idle')
+  status = $state<'idle' | 'loading' | 'playing' | 'paused' | 'blocked' | 'failed'>('idle')
+
+  /** koľko z ukážky už odznelo, od 0 do 1 */
+  progress = $state(0)
 
   // jeden prvok na celú hru, povolenie od prehliadača platí iba preň
   #audio = new Audio()
@@ -19,8 +22,18 @@ class Sound {
     this.#audio.addEventListener('playing', () => {
       if (this.#audio.src === this.#url) this.status = 'playing'
     })
+    // zastaviť ju môže hráč, ale napríklad aj prichádzajúci hovor
+    this.#audio.addEventListener('pause', () => {
+      if (this.#audio.src === this.#url && !this.#audio.ended) this.status = 'paused'
+    })
+    this.#audio.addEventListener('timeupdate', () => {
+      const { src, currentTime, duration } = this.#audio
+      if (src === this.#url && duration > 0) this.progress = Math.min(1, currentTime / duration)
+    })
     this.#audio.addEventListener('ended', () => {
-      if (this.#audio.src === this.#url) this.status = 'idle'
+      if (this.#audio.src !== this.#url) return
+      this.status = 'idle'
+      this.progress = 1
     })
   }
 
@@ -54,8 +67,16 @@ class Sound {
     if (!this.#url) {
       if (!this.#path || !(await this.#load(this.#path))) return
     }
+    this.#audio.currentTime = 0
+    await this.resume()
+  }
+
+  /** Zastaví pesničku iba na tomto zariadení. */
+  pause = () => this.#audio.pause()
+
+  /** Pokračuje tam, kde sa pesnička zastavila. */
+  resume = async () => {
     try {
-      this.#audio.currentTime = 0
       await this.#audio.play()
     } catch (e) {
       const { name } = e as DOMException
@@ -88,6 +109,7 @@ class Sound {
   }
 
   #release() {
+    this.progress = 0
     if (this.#url) URL.revokeObjectURL(this.#url)
     this.#url = ''
   }

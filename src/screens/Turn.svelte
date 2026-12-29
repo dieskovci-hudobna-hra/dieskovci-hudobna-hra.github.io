@@ -45,14 +45,31 @@
   const answered = $derived(!!result && !!(result.artistGuess || result.titleGuess))
   const songAt = $derived(marks.find((m) => m.correct)?.position ?? low)
 
-  const gets = (id: string) => (id === me?.id ? 'získavaš ty' : `získava ${name(id)}`)
+  // Hra nevie, či hrá muž alebo žena, preto sú vety bez minulého času (nie „uhádol“).
   const verdict = $derived.by(() => {
     if (!result) return ''
-    if (turn.position === null) return 'Ťah sa preskočil, kartička prepadá.'
-    if (!result.winner) return 'Poloha nesedí, kartička prepadá.'
-    if (result.winner === active.id) return `Poloha sedí. Kartičku ${gets(active.id)}.`
-    return `Poloha nesedí, žetón áno. Kartičku ${gets(result.winner)}.`
+    if (turn.position === null) return 'Tento ťah sme preskočili.'
+    if (!result.winner) {
+      return mine ? 'Škoda, patrí inam. Kartička ti ušla.' : `${active.name} je vedľa. Kartička ostáva bez majiteľa.`
+    }
+    if (result.winner === active.id) {
+      return mine ? 'Výborne, kartička je tvoja!' : `${active.name} má pravdu a berie si kartičku.`
+    }
+    if (result.winner === me?.id) return 'Máš dobrý odhad, kartička je tvoja!'
+    return mine
+      ? `Škoda, patrí inam. Kartičku ti berie ${name(result.winner)}.`
+      : `${name(result.winner)} má lepší odhad a berie si kartičku.`
   })
+  const praise = $derived.by(() => {
+    if (!result?.named) return ''
+    const reward = mine ? 'máš žetón navyše' : `${active.name} má žetón navyše`
+    if (!result.approvedBy) return mine ? `Túto poznáš, ${reward}!` : `${active.name} túto pesničku pozná a má žetón navyše.`
+    if (result.approvedBy === me?.id) return `Uznané, ${reward}.`
+    return `${name(result.approvedBy)} ${mine ? 'ti to uznáva' : 'to uznáva'}, ${reward}.`
+  })
+
+  /** Líšiť sa môžu iba veľkosťou písmen. */
+  const sameSpelling = (a: string, b: string) => a.trim().toLocaleLowerCase('sk') === b.trim().toLocaleLowerCase('sk')
 
   let titleInput = $state<HTMLInputElement>()
   let confirmButton = $state<HTMLButtonElement>()
@@ -88,6 +105,14 @@
   }
 </script>
 
+{#snippet answer(label: string, guess: string, truth: string, ok: boolean)}
+  <dt>{label}</dt>
+  <dd class={[ok && 'ok']}>
+    {guess || '(nič)'} <span>{ok ? '✓' : '✕'}</span>
+    {#if !sameSpelling(guess, truth)}<small>správne {truth}</small>{/if}
+  </dd>
+{/snippet}
+
 {#if result}
   <div class="outcome">
     <div class="reveal">
@@ -99,21 +124,17 @@
       <p role="status"><strong>{verdict}</strong></p>
       {#if answered}
         <dl>
-          <dt>Interpret</dt>
-          <dd class={[result.artistOk && 'ok']}>{result.artistGuess || 'bez odpovede'} {result.artistOk ? '✓' : '✕'}</dd>
-          <dt>Názov</dt>
-          <dd class={[result.titleOk && 'ok']}>{result.titleGuess || 'bez odpovede'} {result.titleOk ? '✓' : '✕'}</dd>
+          {@render answer('Interpret', result.artistGuess, result.artist, result.artistOk)}
+          {@render answer('Názov', result.titleGuess, result.title, result.titleOk)}
         </dl>
-        {#if result.approvedBy}
-          <p role="status">Odpoveď uznáva {name(result.approvedBy)}. Žetón {gets(active.id)}.</p>
-        {:else if result.named}
-          <p role="status">Odpoveď je správna. Žetón {gets(active.id)}.</p>
+        {#if praise}
+          <p role="status">{praise}</p>
         {:else if room.status === 'revealed'}
           {#if mine}
-            <p>Hra odpoveď neuznala. Ak je podľa ostatných správna, môžu ju uznať oni.</p>
+            <p>Hre sa to nezdá, ale ostatní ti to ešte môžu uznať.</p>
           {:else if me}
-            <p>Hra odpoveď neuznala. Je podľa teba správna?</p>
-            <button disabled={busy} onclick={() => run(game.approve)}>Uznať odpoveď a dať žetón</button>
+            <p>Hre sa to nezdá. Čo povieš, uznáme to?</p>
+            <button disabled={busy} onclick={() => run(game.approve)}>Uznať a dať žetón</button>
           {/if}
         {/if}
       {/if}
@@ -144,7 +165,7 @@
       </div>
     </form>
   {:else}
-    <p>Počúvaj aj ty. Keď {active.name} potvrdí polohu, môžeš oponovať žetónom.</p>
+    <p>Počúvaj aj ty. Ak {active.name} podľa teba vyberie zlé miesto, polož žetón na to správne.</p>
     <Timeline {cards} />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if room.me?.host}
@@ -155,15 +176,15 @@
   <Countdown deadline={game.deadline} total={CHALLENGE_MS} />
   <p>
     {#if canChallenge}
-      Patrí pesnička inam? Polož tam svoj žetón. Ak máš pravdu, kartička je tvoja a žetón ti ostane.
+      Myslíš, že patrí inam? Polož tam žetón. Ak máš pravdu, berieš kartičku a žetón ti ostane.
     {:else if mine}
-      Ostatní teraz môžu tvojej polohe oponovať.
+      Teraz sa ukáže, či ti ostatní veria.
     {:else if room.me?.responded}
-      Hotovo.
+      Dobre, tvoj tip máme.
     {:else if me}
-      Nemáš žetón, tentoraz oponovať nemôžeš.
+      Nemáš žetón, tentoraz sa len pozeraj.
     {:else}
-      Kto si myslí, že pesnička patrí inam, môže tam položiť žetón.
+      Patrí podľa vás inam? Položte tam žetón.
     {/if}
     {#if waiting}Čaká sa na: {waiting}.{/if}
   </p>
@@ -223,6 +244,15 @@
   }
   dd.ok {
     color: var(--lichen);
+  }
+  dd small {
+    display: block;
+    color: var(--lichen);
+    font-size: 0.9375rem;
+    font-weight: 400;
+  }
+  dd.ok span {
+    color: var(--leaf);
   }
   .title {
     margin-top: 0.5rem;

@@ -118,7 +118,7 @@
 {/snippet}
 
 <div
-  class="axis"
+  class={['axis', choice === 'žetón' && 'for-token']}
   role="group"
   aria-label="Časová os"
   bind:this={axis}
@@ -133,46 +133,48 @@
     </button>
   {/if}
 
-  <p class="end older">staršie</p>
-  <ol bind:this={list} style:--count={cards.length + 1}>
-    {#each slots as { position, card, marks: here } (position)}
-      <li class={['slot', choice && 'open', here.length && 'marked']}>
-        {#each here as mark (mark.label)}
-          <div class={['mark', mark.chip && 'chip', mark.correct === false && 'wrong']}>
-            <span class="icon" aria-hidden="true">{mark.correct === null ? '?' : mark.correct ? '✓' : '✕'}</span>
-            <span>{mark.label}</span>
-            {#if mark.correct !== null}<span class="hidden">{mark.correct ? 'správne' : 'nesprávne'}</span>{/if}
-          </div>
-        {:else}
-          {#if choice && selected === position}
-            <button
-              type="button"
-              class={['ghost', choice === 'žetón' && 'token', drag?.moved && 'lifted']}
-              aria-label="Tvoj výber: {accusative} {describe(cards, position)}. Šípkami ho posunieš."
-              onpointerdown={grab}
-              onkeydown={nudge}
-              {@attach keepFocus}
-            >
-              <span class="icon" aria-hidden="true">?</span>
-              <span>{describe(cards, position)}</span>
-            </button>
-          {:else if choice}
-            <button
-              type="button"
-              class="place"
-              aria-label="Položiť {accusative} {describe(cards, position)}"
-              onclick={() => (selected = position)}
-            >
-              <span class="plus">+</span>
-            </button>
-          {/if}
-        {/each}
-      </li>
-      {#if song && songAt === position}{@render row(song, true)}{/if}
-      {#if card}{@render row(card, false)}{/if}
-    {/each}
-  </ol>
-  <p class="end newer">novšie</p>
+  <div class="board">
+    <p class="end older">staršie</p>
+    <ol bind:this={list} style:--count={cards.length + 1}>
+      {#each slots as { position, card, marks: here } (position)}
+        <li class={['slot', choice && 'open', here.length && 'marked']}>
+          {#each here as mark (mark.label)}
+            <div class={['mark', mark.chip && 'chip', mark.correct === false && 'wrong']}>
+              <span class="icon" aria-hidden="true">{mark.correct === null ? '?' : mark.correct ? '✓' : '✕'}</span>
+              <span>{mark.label}</span>
+              {#if mark.correct !== null}<span class="hidden">{mark.correct ? 'správne' : 'nesprávne'}</span>{/if}
+            </div>
+          {:else}
+            {#if choice && selected === position}
+              <button
+                type="button"
+                class={['ghost', choice === 'žetón' && 'token', drag?.moved && 'lifted']}
+                aria-label="Tvoj výber: {accusative} {describe(cards, position)}. Šípkami ho posunieš."
+                onpointerdown={grab}
+                onkeydown={nudge}
+                {@attach keepFocus}
+              >
+                <span class="icon" aria-hidden="true">?</span>
+                <span>{describe(cards, position)}</span>
+              </button>
+            {:else if choice}
+              <button
+                type="button"
+                class="place"
+                aria-label="Položiť {accusative} {describe(cards, position)}"
+                onclick={() => (selected = position)}
+              >
+                <span class="plus">+</span>
+              </button>
+            {/if}
+          {/each}
+        </li>
+        {#if song && songAt === position}{@render row(song, true)}{/if}
+        {#if card}{@render row(card, false)}{/if}
+      {/each}
+    </ol>
+    <p class="end newer">novšie</p>
+  </div>
 
   {#if drag?.moved}
     <div class={['held', choice === 'žetón' && 'token']} style:left="{drag.x}px" style:top="{drag.y}px" aria-hidden="true">?</div>
@@ -184,7 +186,20 @@
   .axis {
     container-type: inline-size;
     display: grid;
-    gap: 0.375rem;
+    gap: 0.75rem;
+    --slot: var(--resin);
+  }
+  .for-token {
+    --slot: var(--jay);
+  }
+  /* podklad osi: teplá farba pri starších, chladná pri novších */
+  .board {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.75rem;
+    border-radius: 1rem;
+    background: linear-gradient(to bottom, var(--past), var(--spruce-light), var(--present));
   }
   ol {
     display: flex;
@@ -195,9 +210,17 @@
     list-style: none;
   }
   .end {
-    padding-left: 1.5rem;
-    color: var(--moss);
-    font-weight: 700;
+    justify-self: start;
+    padding: 0.125rem 0.75rem;
+    border-radius: 1rem;
+    color: var(--spruce);
+    font-weight: 800;
+  }
+  .older {
+    background: var(--copper);
+  }
+  .newer {
+    background: var(--ice);
   }
   .older::before {
     content: '↑ ';
@@ -213,7 +236,7 @@
     min-height: 2.75rem;
     padding: 0.4rem 0.75rem;
     border-radius: 0.75rem;
-    background: var(--spruce-light);
+    background: var(--spruce);
   }
   .year {
     flex: none;
@@ -252,8 +275,12 @@
     position: absolute;
     inset: 0 auto 0 2.3125rem;
     width: 2px;
-    background: var(--moss);
-    opacity: 0.6;
+    background: var(--lichen);
+    opacity: 0.5;
+  }
+  .open::before,
+  .marked::before {
+    display: none;
   }
   .slot > * {
     position: relative;
@@ -262,8 +289,10 @@
     display: flex;
     align-items: center;
     min-height: 2.75rem;
-    padding: 0 0.75rem 0 1.4375rem;
-    border: 0;
+    margin: 0.3125rem 0;
+    padding: 0 0.75rem 0 1.3125rem;
+    border: 2px dashed var(--slot);
+    background: rgb(0 0 0 / 0.18);
   }
   .plus,
   .icon {
@@ -276,16 +305,14 @@
     line-height: 1;
   }
   .plus {
-    border: 2px solid var(--moss);
     border-radius: 50%;
-    background: var(--spruce);
-    font-size: 1.25rem;
-  }
-  .place:hover .plus,
-  .place:focus-visible .plus {
-    border-color: var(--resin);
-    background: var(--resin);
+    background: var(--slot);
     color: var(--spruce);
+    font-size: 1.375rem;
+  }
+  .place:hover {
+    border-style: solid;
+    background: rgb(0 0 0 / 0.4);
   }
   .icon {
     border-radius: 0.375rem;
@@ -307,7 +334,7 @@
     background: var(--jay);
   }
   .wrong {
-    color: var(--moss);
+    opacity: 0.75;
   }
 
   .ghost {
@@ -343,7 +370,7 @@
     cursor: grabbing;
   }
   .tray {
-    margin: 0 0 0.375rem;
+    margin: 0;
   }
   .held {
     position: fixed;
@@ -374,28 +401,23 @@
   }
 
   @container (min-width: 44rem) {
-    .older,
-    .newer {
-      width: 50cqi;
+    .board {
+      grid-template-columns: 1fr auto;
+      padding: 1rem;
+      background: linear-gradient(to right, var(--past), var(--spruce-light), var(--present));
     }
     ol {
-      width: 100cqi;
+      grid-column: 1 / -1;
       flex-direction: row;
+      justify-content: safe center;
       align-items: stretch;
       min-height: 12rem;
       padding-block: 0.25rem;
       overflow-x: auto;
     }
     /* popisy koncov idú nad os, jeden vľavo a druhý vpravo */
-    .older {
-      grid-area: 1 / 1;
-      padding: 0;
-    }
     .newer {
-      grid-area: 1 / 1;
-      justify-self: end;
-      padding: 0;
-      text-align: right;
+      grid-area: 1 / 2;
     }
     .older::before {
       content: '← ';
@@ -407,7 +429,7 @@
       content: ' →';
     }
     .tray {
-      grid-row: 3;
+      grid-row: 2;
       justify-self: center;
       width: auto;
       padding-inline: 1rem;
@@ -434,13 +456,19 @@
       gap: 0.25rem;
       font-size: clamp(0.75rem, calc(11cqi / var(--count)), 0.9375rem);
       overflow-wrap: break-word;
-      hyphens: auto;
+      text-wrap: balance;
     }
 
     .slot {
       flex: none;
       justify-content: center;
       min-width: 0.75rem;
+    }
+    /* voľné miesta sa roztiahnu, keď je kartičiek málo */
+    .open {
+      flex: 0.5 1 2.25rem;
+      min-width: min-content;
+      max-width: 8rem;
     }
     .slot::before {
       inset: calc(50% - 1px) 0 auto 0;
@@ -450,20 +478,23 @@
     .place {
       flex: 1;
       justify-content: center;
-      width: 2.25rem;
+      width: auto;
+      min-width: 1.875rem;
+      margin: 0 0.1875rem;
       padding: 0;
-      border-radius: 0.5rem;
     }
-    .place:hover {
-      background: var(--spruce-light);
+    .plus {
+      width: 1.5rem;
+      height: 1.5rem;
     }
     .ghost:not(.tray),
     .mark {
       flex-direction: column;
       justify-content: center;
       gap: 0.5rem;
-      width: 7rem;
-      margin: 0 0.375rem;
+      width: auto;
+      min-width: 7rem;
+      margin: 0 0.1875rem;
       padding: 0.5rem;
       text-align: center;
     }
@@ -471,8 +502,7 @@
       flex: 1;
     }
     .mark {
-      width: 5.5rem;
-      background: var(--spruce);
+      min-width: 5.5rem;
     }
   }
 </style>
