@@ -8,12 +8,6 @@
   --jay: #9bd0ff;
   --leaf: #7fdc9c;
 
-  /* časová os: staršie a novšie */
-  --past: #6b4a1f;
-  --present: #1a5a70;
-  --copper: #f4b67c;
-  --ice: #93e0ea;
-
   color-scheme: dark;
   font: 400 1.0625rem/1.5 'Bricolage Grotesque Variable', system-ui, sans-serif;
   color: var(--lichen);

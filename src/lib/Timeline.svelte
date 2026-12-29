@@ -21,6 +21,8 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte'
+
   let {
     cards,
     marks = [],
@@ -50,6 +52,8 @@
   const free = (position: number) => !marks.some((m) => m.position === position)
 
   let axis: HTMLDivElement
+  let board: HTMLDivElement
+  let tray = $state<HTMLButtonElement>()
   let list: HTMLOListElement
   let drag = $state<{ x: number; y: number; moved: boolean } | null>(null)
   let start = { x: 0, y: 0 }
@@ -71,10 +75,15 @@
     if (drag.moved) snap()
   }
 
-  /** Vyberie miesto podľa toho, stredy koľkých kartičiek už ukazovateľ minul. */
+  /** Vyberie miesto podľa toho, stredy koľkých kartičiek už ukazovateľ minul. Nad osou a pod ňou výber zruší. */
   function snap() {
     if (!drag) return
     const { x, y } = drag
+    const { top, bottom } = board.getBoundingClientRect()
+    if (y < top || y > bottom) {
+      selected = null
+      return
+    }
     const row = getComputedStyle(list).flexDirection === 'row'
     const passed = [...list.querySelectorAll('[data-card]')].filter((element) => {
       const box = element.getBoundingClientRect()
@@ -88,16 +97,23 @@
     if (!drag) return
     if (drag.moved) {
       const speed = (at: number, from: number, to: number) => (at < from + 60 ? -10 : at > to - 60 ? 10 : 0)
-      const box = list.getBoundingClientRect()
-      if (list.scrollWidth > list.clientWidth) list.scrollLeft += speed(drag.x, box.left, box.right)
+      const row = list.getBoundingClientRect()
+      const whole = axis.getBoundingClientRect() // aj s miestom mimo osi
+      if (list.scrollWidth > list.clientWidth) list.scrollLeft += speed(drag.x, row.left, row.right)
       // dole je pás s tlačidlom, preto sa posúva skôr
-      else if (box.bottom > innerHeight || box.top < 0) scrollBy(0, speed(drag.y, 0, innerHeight - 60))
+      else if (whole.bottom > innerHeight || whole.top < 0) scrollBy(0, speed(drag.y, 0, innerHeight - 60))
       snap()
     }
     requestAnimationFrame(scrollAtEdge)
   }
 
-  function nudge(event: KeyboardEvent) {
+  async function nudge(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      selected = null
+      await tick()
+      tray?.focus()
+      return
+    }
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
     if (!step || selected === null) return
     event.preventDefault()
@@ -127,13 +143,23 @@
   onpointercancel={() => (drag = null)}
 >
   {#if choice && selected === null}
-    <button type="button" class={['ghost', 'tray', choice === 'žetón' && 'token']} onpointerdown={grab} onclick={() => {}} tabindex="-1">
+    <button
+      type="button"
+      class={['ghost', 'tray', choice === 'žetón' && 'token', drag?.moved && 'lifted']}
+      tabindex="-1"
+      bind:this={tray}
+      onpointerdown={grab}
+      onclick={() => {}}
+    >
       <span class="icon" aria-hidden="true">?</span>
       <span>Potiahni {accusative} na os alebo ťukni na miesto</span>
     </button>
+  {:else if choice}
+    <!-- prázdne miesto, kam sa dá kartička potiahnuť späť; os vďaka nemu pri výbere neposkočí -->
+    <div class="tray"></div>
   {/if}
 
-  <div class="board">
+  <div class="board" bind:this={board}>
     <p class="end older">staršie</p>
     <ol bind:this={list} style:--count={cards.length + 1}>
       {#each slots as { position, card, marks: here } (position)}
@@ -149,7 +175,7 @@
               <button
                 type="button"
                 class={['ghost', choice === 'žetón' && 'token', drag?.moved && 'lifted']}
-                aria-label="Tvoj výber: {accusative} {describe(cards, position)}. Šípkami ho posunieš."
+                aria-label="Tvoj výber: {accusative} {describe(cards, position)}. Šípkami ho posunieš, klávesom Escape vrátiš."
                 onpointerdown={grab}
                 onkeydown={nudge}
                 {@attach keepFocus}
@@ -192,14 +218,13 @@
   .for-token {
     --slot: var(--jay);
   }
-  /* podklad osi: teplá farba pri starších, chladná pri novších */
   .board {
     display: grid;
     gap: 0.5rem;
     min-width: 0;
     padding: 0.75rem;
     border-radius: 1rem;
-    background: linear-gradient(to bottom, var(--past), var(--spruce-light), var(--present));
+    background: rgb(0 0 0 / 0.16);
   }
   ol {
     display: flex;
@@ -210,17 +235,16 @@
     list-style: none;
   }
   .end {
-    justify-self: start;
-    padding: 0.125rem 0.75rem;
-    border-radius: 1rem;
-    color: var(--spruce);
-    font-weight: 800;
+    padding: 0 0.25rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
   }
+  /* staršie do tepla, novšie do chladna, iba náznakom */
   .older {
-    background: var(--copper);
+    color: #cbb491;
   }
   .newer {
-    background: var(--ice);
+    color: #93bccb;
   }
   .older::before {
     content: '↑ ';
@@ -236,7 +260,7 @@
     min-height: 2.75rem;
     padding: 0.4rem 0.75rem;
     border-radius: 0.75rem;
-    background: var(--spruce);
+    background: var(--spruce-light);
   }
   .year {
     flex: none;
@@ -275,7 +299,7 @@
     position: absolute;
     inset: 0 auto 0 2.3125rem;
     width: 2px;
-    background: var(--lichen);
+    background: var(--moss);
     opacity: 0.5;
   }
   .open::before,
@@ -291,8 +315,8 @@
     min-height: 2.75rem;
     margin: 0.3125rem 0;
     padding: 0 0.75rem 0 1.3125rem;
-    border: 2px dashed var(--slot);
-    background: rgb(0 0 0 / 0.18);
+    border: 0;
+    background: color-mix(in srgb, var(--moss) 9%, transparent);
   }
   .plus,
   .icon {
@@ -305,14 +329,12 @@
     line-height: 1;
   }
   .plus {
-    border-radius: 50%;
-    background: var(--slot);
-    color: var(--spruce);
+    color: var(--slot);
     font-size: 1.375rem;
+    font-weight: 600;
   }
   .place:hover {
-    border-style: solid;
-    background: rgb(0 0 0 / 0.4);
+    background: color-mix(in srgb, var(--slot) 16%, transparent);
   }
   .icon {
     border-radius: 0.375rem;
@@ -370,7 +392,12 @@
     cursor: grabbing;
   }
   .tray {
+    min-height: 4.125rem;
     margin: 0;
+    border-radius: 0.75rem;
+  }
+  .tray:not(.ghost) {
+    background: color-mix(in srgb, var(--moss) 9%, transparent);
   }
   .held {
     position: fixed;
@@ -403,8 +430,7 @@
   @container (min-width: 44rem) {
     .board {
       grid-template-columns: 1fr auto;
-      padding: 1rem;
-      background: linear-gradient(to right, var(--past), var(--spruce-light), var(--present));
+      padding: 0.75rem 1rem 1rem;
     }
     ol {
       grid-column: 1 / -1;
@@ -412,7 +438,7 @@
       justify-content: safe center;
       align-items: stretch;
       min-height: 12rem;
-      padding-block: 0.25rem;
+      padding: 0.3125rem; /* miesto na rámik vybranej kartičky */
       overflow-x: auto;
     }
     /* popisy koncov idú nad os, jeden vľavo a druhý vpravo */
@@ -432,6 +458,9 @@
       grid-row: 2;
       justify-self: center;
       width: auto;
+      min-width: 27rem; /* rovnako široké plné aj prázdne */
+      min-height: 3.5rem;
+      justify-content: center;
       padding-inline: 1rem;
     }
 
