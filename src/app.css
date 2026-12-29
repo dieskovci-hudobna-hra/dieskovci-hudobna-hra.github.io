@@ -123,6 +123,15 @@ button:disabled {
   text-transform: uppercase;
 }
 
+/* iba pre čítačky obrazovky */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .error {
   color: var(--berry);
   font-weight: 600;

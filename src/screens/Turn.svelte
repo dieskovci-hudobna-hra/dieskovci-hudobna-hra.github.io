@@ -4,7 +4,7 @@
   import { onMount } from 'svelte'
   import Countdown from '../lib/Countdown.svelte'
   import { game, type GameState } from '../lib/game.svelte'
-  import Timeline, { describe, type Mark } from '../lib/Timeline.svelte'
+  import Timeline, { type Mark } from '../lib/Timeline.svelte'
 
   let { room }: { room: GameState } = $props()
 
@@ -53,24 +53,13 @@
   // Hra nevie, či hrá muž alebo žena, preto sú vety bez minulého času (nie „uhádol“).
   const verdict = $derived.by(() => {
     if (!result) return ''
-    if (turn.position === null) return 'Tento ťah sme preskočili.'
-    if (!result.winner) {
-      return mine ? 'Škoda, patrí inam. Kartička ti ušla.' : `${active.name} je vedľa. Kartička ostáva bez majiteľa.`
-    }
-    if (result.winner === active.id) {
-      return mine ? 'Výborne, kartička je tvoja!' : `${active.name} má pravdu a berie si kartičku.`
-    }
-    if (result.winner === me?.id) return 'Máš dobrý odhad, kartička je tvoja!'
-    return mine
-      ? `Škoda, patrí inam. Kartičku ti berie ${name(result.winner)}.`
-      : `${name(result.winner)} má lepší odhad a berie si kartičku.`
+    if (turn.position === null) return 'Ťah sme preskočili.'
+    if (!result.winner) return mine ? 'Vedľa!' : `${active.name} je vedľa.`
+    return result.winner === me?.id ? 'Kartička je tvoja!' : `Kartičku berie ${name(result.winner)}.`
   })
   const praise = $derived.by(() => {
     if (!result?.named) return ''
-    const reward = mine ? 'máš žetón navyše' : `${active.name} má žetón navyše`
-    if (!result.approvedBy) return mine ? `Túto poznáš, ${reward}!` : `${active.name} túto pesničku pozná a má žetón navyše.`
-    if (result.approvedBy === me?.id) return `Uznané, ${reward}.`
-    return `${name(result.approvedBy)} ${mine ? 'ti to uznáva' : 'to uznáva'}, ${reward}.`
+    return `${result.approvedBy ? 'Uznané, ' : ''}${mine ? '' : `${active.name} `}+1 žetón`
   })
 
   /** Líšiť sa môžu iba veľkosťou písmen. */
@@ -122,28 +111,25 @@
   </dd>
 {/snippet}
 
-{#snippet intro(text: string)}
-  <div class="intro">
-    <p>{text}</p>
-    {#if me}
-      <div class="options">
-        {#if mine}
-          <button type="button" disabled={busy || me.chips < 1} onclick={swap}>Preskočiť za žetón</button>
-        {/if}
-        {#if !reported.includes(me.id)}
-          <button type="button" disabled={busy} onclick={() => run(game.report)}>
-            {reporters.length ? 'Nenačítala sa ani mne' : 'Nenačítala sa'}
-          </button>
-        {/if}
-      </div>
-    {/if}
-  </div>
+{#snippet options()}
+  {#if me}
+    <div class="options">
+      {#if mine}
+        <button type="button" disabled={busy || me.chips < 1} onclick={swap}>Preskočiť za žetón</button>
+      {/if}
+      {#if !reported.includes(me.id)}
+        <button type="button" disabled={busy} onclick={() => run(game.report)}>
+          {reporters.length ? 'Nenačítala sa ani mne' : 'Nenačítala sa'}
+        </button>
+      {/if}
+    </div>
+  {/if}
   {#if reporters.length}
     <p class="report" role="status">
       {#if me && reported.includes(me.id)}
-        Keď potvrdia aj ostatní, že sa pesnička nenačítala, pustíme inú. Čaká sa na: {names(missing)}.
+        Čaká sa na: {names(missing)}
       {:else}
-        Pesnička sa nenačítala ({names(reporters)}). Ak to potvrdia všetci, pustíme inú a nikoho to nestojí žetón.
+        Nenačítala sa: {names(reporters)}
       {/if}
     </p>
   {/if}
@@ -165,13 +151,8 @@
         </dl>
         {#if praise}
           <p role="status">{praise}</p>
-        {:else if room.status === 'revealed'}
-          {#if mine}
-            <p>Hre sa to nezdá, ale ostatní ti to ešte môžu uznať.</p>
-          {:else if me}
-            <p>Hre sa to nezdá. Čo povieš, uznáme to?</p>
-            <button disabled={busy} onclick={() => run(game.approve)}>Uznať a dať žetón</button>
-          {/if}
+        {:else if room.status === 'revealed' && me && !mine}
+          <button disabled={busy} onclick={() => run(game.approve)}>Uznať a dať žetón</button>
         {/if}
       {/if}
     </div>
@@ -186,22 +167,21 @@
 {:else if room.status === 'placing'}
   {#if mine}
     <form onsubmit={confirm}>
-      {@render intro('Kam na tvojej osi pesnička patrí? Ak ju poznáš, pod osou napíš interpreta a názov.')}
+      {@render options()}
       <Timeline {cards} choice="kartička" bind:selected />
-      <fieldset>
-        <legend>Poznáš ju? Za interpreta aj názov je žetón.</legend>
+      <div class="guess">
         <label>Interpret <input autocomplete="off" maxlength="80" bind:value={artist} onkeydown={enterMovesTo(() => titleInput)} /></label>
         <label>Názov <input autocomplete="off" maxlength="80" bind:value={title} bind:this={titleInput} onkeydown={enterMovesTo(() => confirmButton)} /></label>
-      </fieldset>
+      </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="actions">
         <button class="primary" bind:this={confirmButton} disabled={busy || selected === null}>
-          {selected === null ? 'Najprv vyber miesto' : `Potvrdiť polohu ${describe(cards, selected)}`}
+          Potvrdiť
         </button>
       </div>
     </form>
   {:else}
-    {@render intro(`Počúvaj aj ty. Ak ${active.name} podľa teba vyberie zlé miesto, polož žetón na to správne.`)}
+    {@render options()}
     <Timeline {cards} />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if room.me?.host}
@@ -210,20 +190,7 @@
   {/if}
 {:else}
   <Countdown deadline={game.deadline} total={CHALLENGE_MS} />
-  <p>
-    {#if canChallenge}
-      Myslíš, že patrí inam? Polož tam žetón. Ak máš pravdu, berieš kartičku a žetón ti ostane.
-    {:else if mine}
-      Teraz sa ukáže, či ti ostatní veria.
-    {:else if room.me?.responded}
-      Dobre, tvoj tip máme.
-    {:else if me}
-      Nemáš žetón, tentoraz sa len pozeraj.
-    {:else}
-      Patrí podľa vás inam? Položte tam žetón.
-    {/if}
-    {#if waiting}Čaká sa na: {waiting}.{/if}
-  </p>
+  {#if waiting}<p>Čaká sa na: {waiting}</p>{/if}
   <Timeline {cards} {marks} choice={canChallenge ? 'žetón' : null} bind:selected />
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if canChallenge}
@@ -296,13 +263,6 @@
     font-weight: 700;
     line-height: 1.2;
   }
-  .intro {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem 1.5rem;
-  }
   .options {
     display: flex;
     flex-wrap: wrap;
@@ -323,17 +283,9 @@
   .report {
     color: var(--resin);
   }
-  fieldset {
+  .guess {
     display: grid;
     gap: 0.75rem;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  legend {
-    margin-bottom: 0.75rem;
-    padding: 0;
   }
   .actions {
     position: sticky;
@@ -361,7 +313,7 @@
       justify-self: start;
       width: auto;
     }
-    fieldset {
+    .guess {
       grid-template-columns: 1fr 1fr;
       width: min(100%, 48rem);
       margin: 0 auto;

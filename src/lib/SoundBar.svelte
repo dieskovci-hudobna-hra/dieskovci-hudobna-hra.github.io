@@ -9,17 +9,18 @@
   const failed = $derived(sound.enabled && sound.status === 'failed')
   const paused = $derived(sound.enabled && sound.status === 'paused')
   const playing = $derived(sound.enabled && sound.status === 'playing')
+  const loading = $derived(sound.enabled && sound.status === 'loading')
 
   const label = $derived(
     !sound.enabled
       ? 'Zvuk je vypnutý'
       : {
           idle: 'Pesnička dohrala',
-          loading: 'Načítavam pesničku…',
+          loading: 'Načítavam…',
           playing: 'Hrá pesnička',
           paused: 'Pesnička stojí',
           blocked: 'Ťukni a pusti hudbu',
-          failed: 'Pesnička sa nenačítala',
+          failed: 'Nenačítala sa',
         }[sound.status],
   )
 
@@ -60,9 +61,14 @@
   {/if}
 
   <div class="now">
+    <!-- napísané je iba to, čo z tlačidiel nevidno; čítačka obrazovky povie každý stav -->
     <p role="status">
-      {#if playing}<span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>{/if}
-      {label}
+      {#if loading || failed}
+        {label}
+      {:else}
+        <span class={['bars', !playing && 'still']} aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="hidden">{label}</span>
+      {/if}
     </p>
     <div class="track" aria-hidden="true">
       <div class="done" style:transform="scaleX({sound.enabled ? sound.progress : 0})"></div>
@@ -159,6 +165,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    min-height: 1.35rem;
     font-weight: 700;
     line-height: 1.25;
   }
@@ -218,6 +225,11 @@
     background: var(--leaf);
     transform-origin: bottom;
     animation: bounce 0.9s ease-in-out infinite alternate;
+  }
+  .still i {
+    background: var(--moss);
+    transform: scaleY(0.3);
+    animation: none;
   }
   .bars i:nth-child(2) {
     animation-delay: -0.6s;

@@ -74,7 +74,7 @@
   {#if room.me?.host}
     <button class="primary" onclick={playAgain}>Hrať znova</button>
   {:else}
-    <p>Novú hru môže spustiť {host}.</p>
+    <p>Novú hru spustí {host}.</p>
   {/if}
 {/if}
 
@@ -97,7 +97,6 @@
     </details>
   {/each}
   </div>
-  <p class="legend"><span class="chips"></span> žetóny na oponovanie</p>
 </section>
 
 <button class="quiet" onclick={leave}>Odísť z hry</button>
@@ -167,12 +166,5 @@
     background: var(--jay);
     color: var(--spruce);
     font-weight: 800;
-  }
-  .legend {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--moss);
-    font-size: 0.9375rem;
   }
 </style>

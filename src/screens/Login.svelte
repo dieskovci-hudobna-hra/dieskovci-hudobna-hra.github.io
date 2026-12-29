@@ -24,7 +24,6 @@
 <header>
   <Rings rings={7} size={132} />
   <h1>Letokruhy</h1>
-  <p>Počúvaj, zaraď pesničku na svoju časovú os a nechaj svoj strom rásť.</p>
 </header>
 
 <form onsubmit={submit}>

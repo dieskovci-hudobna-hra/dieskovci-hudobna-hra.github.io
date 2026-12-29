@@ -29,10 +29,7 @@
 
 <section class="invite">
   <div class="qr" role="img" aria-label="QR kód na pripojenie do hry">{@html qr}</div>
-  <div>
-    <h1 class="code">{room.code}</h1>
-    <p>Naskenuj QR kód alebo zadaj tieto písmená na svojom mobile.</p>
-  </div>
+  <h1 class="code">{room.code}</h1>
 </section>
 
 <h2>Hráči ({room.players.length})</h2>
@@ -45,14 +42,10 @@
   {/each}
 </ul>
 
-<p>
-  Každý začína jednou kartičkou. Vyhráva, kto má prvý na svojej osi {room.target}
-  {room.target < 5 ? 'kartičky' : 'kartičiek'}.
-</p>
 {#if room.me}
   <label class="sound">
     <input type="checkbox" checked={sound.enabled} onchange={(e) => sound.setEnabled(e.currentTarget.checked)} />
-    Hrať hudbu na tomto zariadení
+    Hudba na tomto zariadení
   </label>
 {/if}
 
@@ -61,7 +54,7 @@
 {#if room.me?.host}
   <button class="primary" disabled={busy} onclick={start}>Začať hru</button>
 {:else}
-  <p role="status">{room.me ? '' : 'Toto zariadenie je reproduktor. '}Hru spustí {host}.</p>
+  <p role="status">{room.me ? '' : 'Reproduktor. '}Hru spustí {host}.</p>
 {/if}
 <button class="quiet" onclick={() => void game.leave()}>Odísť z hry</button>
 
@@ -71,9 +64,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 1.25rem;
-  }
-  .invite > div:last-child {
-    flex: 1 1 11rem;
   }
   .qr {
     width: 11rem;

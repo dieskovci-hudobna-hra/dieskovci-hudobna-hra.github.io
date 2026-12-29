@@ -58,7 +58,7 @@
 
   {#if creating}
     <label>
-      Koľko kartičiek treba na výhru
+      Kartičiek na výhru
       <input type="number" inputmode="numeric" min="3" max="30" required bind:value={target} />
     </label>
   {:else}
@@ -89,7 +89,7 @@
       disabled={busy || code.length !== 4}
       onclick={speaker}
     >
-      Použiť toto zariadenie iba ako reproduktor
+      Iba reproduktor
     </button>
   {/if}
 </form>

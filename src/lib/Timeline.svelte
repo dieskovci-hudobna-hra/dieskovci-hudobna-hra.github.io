@@ -197,11 +197,11 @@
       class={['ghost', 'tray', choice === 'žetón' && 'token', drag?.moved && 'lifted']}
       tabindex="-1"
       bind:this={tray}
+      aria-label={choice}
       onpointerdown={grab}
       onclick={() => {}}
     >
       <span class="icon" aria-hidden="true">?</span>
-      <span>Potiahni {accusative} na os alebo ťukni na miesto</span>
     </button>
   {:else if choice}
     <!-- prázdne miesto, kam sa dá kartička potiahnuť späť; os vďaka nemu pri výbere neposkočí -->
@@ -230,7 +230,6 @@
                 {@attach keepFocus}
               >
                 <span class="icon" aria-hidden="true">?</span>
-                <span>{describe(cards, position)}</span>
               </button>
             {:else if choice}
               <button
@@ -494,13 +493,6 @@
     border-radius: 50%;
     background: var(--jay);
   }
-  .hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
 
   @container (min-width: 44rem) {
     .board {
@@ -568,7 +560,7 @@
       grid-row: 2;
       justify-self: center;
       width: auto;
-      min-width: 27rem; /* rovnako široké plné aj prázdne */
+      min-width: 7rem; /* rovnako široké plné aj prázdne */
       min-height: 3.5rem;
       justify-content: center;
       padding-inline: 1rem;
