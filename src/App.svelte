@@ -24,7 +24,7 @@
 
 <main class={[game.state && game.state.status !== 'lobby' && 'wide']}>
   {#if !configured}
-    <h1>Letokruhy</h1>
+    <h1>Hudobná hra</h1>
     <p>Stránka funguje, ale chýba jej adresa a verejný kľúč projektu v Supabase.</p>
   {:else if session === null}
     <Login />

@@ -47,7 +47,7 @@
 
 <header>
   <Rings rings={5} seed={name.trim() || undefined} size={132} />
-  <h1>Letokruhy</h1>
+  <h1>Hudobná hra</h1>
 </header>
 
 <form onsubmit={submit}>

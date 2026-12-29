@@ -42,9 +42,9 @@
   $effect(() => {
     if (!myTurn) return
     // upozorní aj toho, kto má práve otvorenú inú kartu alebo mobil na stole
-    document.title = 'Si na ťahu! – Letokruhy'
+    document.title = 'Si na ťahu! – Hudobná hra'
     navigator.vibrate?.(200)
-    return () => (document.title = 'Letokruhy')
+    return () => (document.title = 'Hudobná hra')
   })
 
   /** Číslo alebo žetón, ktorý sa práve zmenil, krátko poskočí. Pri otvorení stránky sa neprehrá. */

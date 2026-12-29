@@ -23,7 +23,7 @@
 
 <header>
   <Rings rings={7} size={132} />
-  <h1>Letokruhy</h1>
+  <h1>Hudobná hra</h1>
 </header>
 
 <form onsubmit={submit}>

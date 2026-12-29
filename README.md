@@ -1,4 +1,4 @@
-# Letokruhy
+# Hudobná hra
 
 Rodinná hudobná hra do prehliadača. Hrá ukážka pesničky a hráč na ťahu ju zaradí na svoju časovú os. Každý hrá na vlastnom mobile, spolu v jednej miestnosti alebo na diaľku.
 
