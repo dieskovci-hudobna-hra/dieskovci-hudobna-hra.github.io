@@ -2,13 +2,12 @@
   // Jedna fáza ťahu. Playing ju pri každej zmene fázy vytvorí nanovo,
   // takže výber miesta ani rozpísaný tip neprejdú do ďalšej.
   import { onMount } from 'svelte'
+  import { prefersReducedMotion } from 'svelte/motion'
   import Countdown from '../lib/Countdown.svelte'
   import { game, type GameState } from '../lib/game.svelte'
   import Timeline, { type Mark } from '../lib/Timeline.svelte'
 
   let { room }: { room: GameState } = $props()
-
-  const CHALLENGE_MS = 20_000
 
   let selected = $state<number | null>(null)
   let artist = $state('')
@@ -69,7 +68,19 @@
   let confirmButton = $state<HTMLButtonElement>()
 
   // Nová fáza začína hore, tlačidlo z predošlej bolo až pod osou.
-  onMount(() => window.scrollTo(0, 0))
+  onMount(() => window.scrollTo({ top: 0, behavior: prefersReducedMotion.current ? 'auto' : 'smooth' }))
+
+  // Keď čas vyprší, vybraté miesto sa odošle samo. Bez výberu ťah uzavrie databáza.
+  let sent = false
+  $effect(() => {
+    if (!mine || room.status !== 'placing' || turn.endsIn == null) return
+    const timer = setTimeout(() => {
+      if (sent || busy || selected === null) return
+      sent = true
+      submit()
+    }, Math.max(0, game.deadline - performance.now()) + 50)
+    return () => clearTimeout(timer)
+  })
 
   /** Enter v políčku nesmie omylom potvrdiť polohu, iba prejde ďalej. */
   function enterMovesTo(target: () => HTMLElement | undefined) {
@@ -98,6 +109,10 @@
 
   function confirm(event: SubmitEvent) {
     event.preventDefault()
+    submit()
+  }
+
+  function submit() {
     const position = selected
     if (position !== null) void run(() => game.place(position, artist, title))
   }
@@ -135,79 +150,127 @@
   {/if}
 {/snippet}
 
-{#if result}
-  <div class="outcome">
-    <div class="reveal">
-      <p class="year">{result.year}</p>
-      <p class="title">{result.title}</p>
-      <p>{result.artist}</p>
-    </div>
-    <div class="verdict">
-      <p role="status"><strong>{verdict}</strong></p>
-      {#if answered}
-        <dl>
-          {@render answer('Interpret', result.artistGuess, result.artist, result.artistOk)}
-          {@render answer('Názov', result.titleGuess, result.title, result.titleOk)}
-        </dl>
-        {#if praise}
-          <p role="status">{praise}</p>
-        {:else if room.status === 'revealed' && me && !mine}
-          <button disabled={busy} onclick={() => run(game.approve)}>Uznať a dať žetón</button>
-        {/if}
-      {/if}
-    </div>
-  </div>
-  <Timeline {cards} {marks} song={result} {songAt} />
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if me && room.status === 'revealed'}
-    <div class="actions">
-      <button class="primary" disabled={busy} onclick={() => run(game.next)}>Ďalšia pesnička</button>
-    </div>
+{#snippet countdown(label: string, tone: 'resin' | 'jay' | 'moss')}
+  {#if turn.endsIn != null}
+    <Countdown deadline={game.deadline} total={turn.phaseMs ?? turn.endsIn} {label} {tone} urgent={room.status === 'placing'} />
   {/if}
-{:else if room.status === 'placing'}
-  {#if mine}
-    <form onsubmit={confirm}>
-      {@render options()}
-      <Timeline {cards} choice="kartička" bind:selected />
-      <div class="guess">
-        <label>Interpret <input autocomplete="off" maxlength="80" bind:value={artist} onkeydown={enterMovesTo(() => titleInput)} /></label>
-        <label>Názov <input autocomplete="off" maxlength="80" bind:value={title} bind:this={titleInput} onkeydown={enterMovesTo(() => confirmButton)} /></label>
+{/snippet}
+
+<div class="phase">
+  {#if result}
+    {#if room.status === 'revealed'}{@render countdown('Čas do ďalšieho ťahu', 'moss')}{/if}
+    <div class="outcome">
+      <div class="reveal">
+        <p class="year">{result.year}</p>
+        <p class="title">{result.title}</p>
+        <p>{result.artist}</p>
       </div>
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="actions">
-        <button class="primary" bind:this={confirmButton} disabled={busy || selected === null}>
-          Potvrdiť
-        </button>
+      <div class="verdict">
+        <p role="status"><strong>{verdict}</strong></p>
+        {#if answered}
+          <dl>
+            {@render answer('Interpret', result.artistGuess, result.artist, result.artistOk)}
+            {@render answer('Názov', result.titleGuess, result.title, result.titleOk)}
+          </dl>
+          {#if praise}
+            <p role="status">{praise}</p>
+          {:else if room.status === 'revealed' && me && !mine}
+            <button disabled={busy} onclick={() => run(game.approve)}>Uznať a dať žetón</button>
+          {/if}
+        {/if}
       </div>
-    </form>
-  {:else}
-    {@render options()}
-    <Timeline {cards} />
+    </div>
+    <Timeline {cards} {marks} song={result} {songAt} follow={room.status === 'revealed'} />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if room.me?.host}
-      <button class="quiet" disabled={busy} onclick={() => run(game.skip)}>Preskočiť tento ťah</button>
+    {#if mine && room.status === 'revealed'}
+      <div class="actions">
+        <button class="primary" disabled={busy} onclick={() => run(game.next)}>Ďalšia pesnička</button>
+      </div>
+    {/if}
+  {:else if room.status === 'placing'}
+    {@render countdown('Čas na hádanie', 'resin')}
+    {#if mine}
+      <form onsubmit={confirm}>
+        {@render options()}
+        <Timeline {cards} choice="kartička" bind:selected />
+        <div class="guess">
+          <label>Interpret <input autocomplete="off" maxlength="80" bind:value={artist} onkeydown={enterMovesTo(() => titleInput)} /></label>
+          <label>Názov <input autocomplete="off" maxlength="80" bind:value={title} bind:this={titleInput} onkeydown={enterMovesTo(() => confirmButton)} /></label>
+        </div>
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        <div class="actions">
+          <button class="primary" bind:this={confirmButton} disabled={busy || selected === null}>
+            Potvrdiť
+          </button>
+        </div>
+      </form>
+    {:else}
+      {@render options()}
+      <Timeline {cards} />
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if room.me?.host}
+        <button class="quiet" disabled={busy} onclick={() => run(game.skip)}>Preskočiť tento ťah</button>
+      {/if}
+    {/if}
+  {:else}
+    {@render countdown('Čas na oponovanie', 'jay')}
+    {#if waiting}<p>Čaká sa na: {waiting}</p>{/if}
+    <Timeline {cards} {marks} choice={canChallenge ? 'žetón' : null} bind:selected />
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if canChallenge}
+      <div class="actions">
+        <button
+          class="primary"
+          disabled={busy || selected === null || marks.some((m) => m.position === selected)}
+          onclick={() => run(() => game.challenge(selected))}
+        >
+          Položiť žetón
+        </button>
+        <button disabled={busy} onclick={() => run(() => game.challenge(null))}>Neoponujem</button>
+      </div>
     {/if}
   {/if}
-{:else}
-  <Countdown deadline={game.deadline} total={CHALLENGE_MS} />
-  {#if waiting}<p>Čaká sa na: {waiting}</p>{/if}
-  <Timeline {cards} {marks} choice={canChallenge ? 'žetón' : null} bind:selected />
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if canChallenge}
-    <div class="actions">
-      <button
-        class="primary"
-        disabled={busy || selected === null || marks.some((m) => m.position === selected)}
-        onclick={() => run(() => game.challenge(selected))}
-      >
-        Položiť žetón
-      </button>
-      <button disabled={busy} onclick={() => run(() => game.challenge(null))}>Neoponujem</button>
-    </div>
-  {/if}
-{/if}
+</div>
 
 <style>
+  .phase {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    /* iba priehľadnosť: posun by pokazil ťahanie kartičky, ktorá má pevnú polohu */
+    animation: fade-in 0.4s ease-out;
+  }
+  /* pesnička sa odkryje ako otočená kartička, výsledok príde až po nej */
+  .reveal {
+    animation: uncover 0.65s 0.15s cubic-bezier(0.2, 0.8, 0.3, 1.15) backwards;
+  }
+  .reveal p:not(.year) {
+    animation: fade-in 0.4s 0.6s backwards;
+  }
+  .verdict {
+    animation: settle 0.45s 1s ease-out backwards;
+  }
+  @keyframes uncover {
+    from {
+      opacity: 0;
+      transform: perspective(50rem) rotateX(-90deg);
+    }
+    30% {
+      opacity: 1;
+    }
+  }
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(0.75rem);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal,
+    .verdict {
+      animation-name: fade-in;
+    }
+  }
   .reveal {
     padding: 1rem 1.25rem 1.25rem;
     border-radius: 1rem;

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
+  import { prefersReducedMotion } from 'svelte/motion'
+  import Announcement from '../lib/Announcement.svelte'
   import { game, type GameState } from '../lib/game.svelte'
   import Rings from '../lib/Rings.svelte'
   import { sound } from '../lib/sound.svelte'
@@ -12,6 +14,8 @@
   let error = $state('')
 
   const finished = $derived(room.status === 'finished')
+  const chips = $derived(room.players.find((p) => p.id === room.me?.id)?.chips ?? 0)
+  const tokens = (n: number) => `${n} ${n === 1 ? 'žetón' : n > 1 && n < 5 ? 'žetóny' : 'žetónov'}`
   const active = $derived(room.players.find((p) => p.id === room.turn?.player))
   const host = $derived(room.players.find((p) => p.host)?.name)
   const best = $derived(Math.max(...room.players.map((p) => p.timeline.length)))
@@ -43,6 +47,18 @@
     return () => (document.title = 'Letokruhy')
   })
 
+  /** Číslo alebo žetón, ktorý sa práve zmenil, krátko poskočí. Pri otvorení stránky sa neprehrá. */
+  function pop(_node: Element, { size = 1.5 }: { size?: number } = {}) {
+    const still = prefersReducedMotion.current
+    return {
+      duration: 450,
+      css: (t: number) => {
+        const scale = size > 1 ? 1 + (size - 1) * Math.sin(Math.PI * t) * (1 - t * 0.4) : size + (1 - size) * t
+        return `opacity: ${Math.min(1, 0.3 + t * 1.4)};${still ? '' : ` transform: scale(${scale})`}`
+      },
+    }
+  }
+
   async function playAgain() {
     error = ''
     try {
@@ -59,7 +75,17 @@
 </script>
 
 <div class="top">
-  <h1>{heading}</h1>
+  <div class="head">
+    {#key heading}<h1 aria-live="polite">{heading}</h1>{/key}
+    {#if room.me}
+      <p class="mine" aria-label="tvoje žetóny: {chips}">
+        {#each Array.from({ length: Math.min(chips, 6) }) as _, i (i)}
+          <span class="token" transition:pop={{ size: 0 }}></span>
+        {/each}
+        {#key chips}<span class="number" in:pop>{tokens(chips)}</span>{/key}
+      </p>
+    {/if}
+  </div>
   <SoundBar player={!!room.me} />
 </div>
 
@@ -88,10 +114,14 @@
         <span class="name">
           {player.name}{player.id === room.me?.id ? ' (ty)' : ''}{player.left ? ' (odchod z hry)' : ''}
         </span>
-        <span class="count" aria-label="kartičky: {player.timeline.length} z {room.target}">
-          {player.timeline.length}/{room.target}
-        </span>
-        <span class="chips" aria-label="žetóny: {player.chips}">{player.chips}</span>
+        {#key player.timeline.length}
+          <span class="count" aria-label="kartičky: {player.timeline.length} z {room.target}" in:pop>
+            {player.timeline.length}/{room.target}
+          </span>
+        {/key}
+        {#key player.chips}
+          <span class="chips" aria-label="žetóny: {player.chips}" in:pop>{player.chips}</span>
+        {/key}
       </summary>
       <Timeline cards={player.timeline} />
     </details>
@@ -101,9 +131,53 @@
 
 <button class="quiet" onclick={leave}>Odísť z hry</button>
 
+<Announcement {room} winner={heading} />
+
 <style>
   h1 {
+    font-size: clamp(2.125rem, 6vw, 2.75rem);
     overflow-wrap: anywhere;
+    animation: arrive 0.45s ease-out backwards;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateX(-1rem);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    h1 {
+      animation-name: fade-in;
+    }
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+  .mine {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.5rem;
+    font-weight: 700;
+    color: var(--jay);
+  }
+  .token {
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    background: var(--jay);
+    box-shadow: inset 0 0 0 0.1875rem var(--jay), inset 0 0 0 0.3125rem var(--spruce);
+  }
+  .number {
+    display: inline-block;
+    transform-origin: left;
+  }
+  .token + .number {
+    margin-left: 0.25rem;
   }
   .top,
   .players {
@@ -117,6 +191,10 @@
     .top {
       grid-template-columns: 1fr 24rem;
       align-items: center;
+    }
+    .head {
+      justify-content: start;
+      gap: 1.5rem;
     }
     .players {
       grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));

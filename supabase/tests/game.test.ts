@@ -59,6 +59,16 @@ async function startedGame(target = 5) {
     },
     expireChallenge: () =>
       db.exec(`update private.rounds set challenge_end = clock_timestamp() - interval '1 second'`),
+    /** Meno hráča na ťahu. */
+    async active(): Promise<string> {
+      const { turn, players } = await state()
+      return players.find((p: any) => p.id === turn.player).name
+    },
+    /** Nastaví, koľko sekúnd ostáva do konca všetkých fáz; záporné číslo znamená, že už skončili. */
+    endIn: (seconds: number) =>
+      db.query(`update private.rounds set guess_end = clock_timestamp() + make_interval(secs => $1),
+        challenge_end = clock_timestamp() + make_interval(secs => $1),
+        reveal_end = clock_timestamp() + make_interval(secs => $1)`, [seconds]),
   }
 }
 
@@ -119,11 +129,11 @@ describe('ťah', () => {
     const game = await startedGame()
     const order = []
     for (let round = 1; round <= 4; round++) {
-      const { turn, players } = await game.state()
-      order.push(players.find((p: any) => p.id === turn.player).name)
+      const name = await game.active()
+      order.push(name)
       await game.act('Eva', 'skip_turn', round)
-      await game.act('Jano', 'next_turn', round)
-      await game.act('Oľa', 'next_turn', round) // druhé ťuknutie nič nepreskočí
+      await game.act(name, 'next_turn', round)
+      await game.act(name, 'next_turn', round) // druhé ťuknutie nič nepreskočí
     }
     expect(order).toEqual(['Eva', 'Jano', 'Oľa', 'Eva'])
   })
@@ -324,10 +334,12 @@ it('aktualizácia sa dá spustiť znova a rozohranú hru nepokazí', async () =>
   await addSongs(Array.from({ length: 25 }, (_, i) => 1965 + i * 2))
   const game = await startedGame()
   const before = await game.state()
-  for (const file of ['0002_uznavanie_odpovedi.sql', '0003_vymena_pesnicky.sql']) {
+  for (const file of ['0002_uznavanie_odpovedi.sql', '0003_vymena_pesnicky.sql', '0004_casovace.sql']) {
     await db.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8'))
   }
-  expect(await game.state()).toEqual(before)
+  const after = await game.state()
+  expect(after.turn.endsIn).toBeLessThanOrEqual(before.turn.endsIn) // čas medzitým plynie
+  expect({ ...after, turn: { ...after.turn, endsIn: 0 } }).toEqual({ ...before, turn: { ...before.turn, endsIn: 0 } })
 })
 
 describe('výmena pesničky', () => {
@@ -406,6 +418,160 @@ describe('výmena pesničky', () => {
   })
 })
 
+describe('časovače', () => {
+  let game: Awaited<ReturnType<typeof startedGame>>
+  beforeEach(async () => {
+    await addSongs(Array.from({ length: 25 }, (_, i) => 1965 + i * 2))
+    game = await startedGame()
+  })
+
+  it('čas na hádanie nastaví iba zakladateľ, iba v čakárni a iba rozumný', async () => {
+    const eva = await rpc('create_room', 'Eva', 5)
+    const jano = await rpc('join_room', eva.code, 'Jano')
+    const room = () => rpc('get_state', eva.code)
+    const { guessSeconds, version } = await room()
+    expect(guessSeconds).toBe(90)
+    await expect(rpc('set_guess_time', jano.token, 60)).rejects.toThrow('kto hru založil')
+    for (const seconds of [14, 601, null]) {
+      await expect(rpc('set_guess_time', eva.token, seconds)).rejects.toThrow('od 15 do 600')
+    }
+    await rpc('set_guess_time', eva.token, 120)
+    expect(await room()).toMatchObject({ guessSeconds: 120, version: version + 1 })
+
+    await rpc('start_game', eva.token)
+    await rpc('set_guess_time', eva.token, 60) // hra už beží, nič sa nezmení
+    const { turn, guessSeconds: after } = await room()
+    expect([after, turn.phaseMs]).toEqual([120, 120_000])
+    expect(turn.endsIn).toBeGreaterThan(110_000)
+    expect(turn.endsIn).toBeLessThanOrEqual(120_000)
+  })
+
+  it('nastavený čas aj dva žetóny platia aj v ďalšej hre', async () => {
+    await db.exec(`update rooms set status = 'finished', guess_seconds = 60; update private.players set chips = 7`)
+    await game.act('Eva', 'play_again')
+    await game.giveChips('Jano', 0)
+    await game.act('Eva', 'start_game')
+    const { turn, players } = await game.state()
+    expect(turn.phaseMs).toBe(60_000)
+    expect(players.map((p: any) => p.chips)).toEqual([2, 2, 2])
+  })
+
+  it('každá fáza má svoj čas a priskoro sa skončiť nedá', async () => {
+    const phase = async () => {
+      const { status, turn } = await game.state()
+      expect(turn.endsIn).toBeGreaterThan(turn.phaseMs - 8000)
+      expect(turn.endsIn).toBeLessThanOrEqual(turn.phaseMs)
+      await game.act('Jano', 'finish_phase', 1)
+      expect((await game.state()).status).toBe(status)
+      return [status, turn.phaseMs]
+    }
+    expect(await phase()).toEqual(['placing', 90_000])
+    await game.act('Eva', 'place_card', 1, 0)
+    expect(await phase()).toEqual(['challenging', 20_000])
+    await game.act('Jano', 'challenge', 1)
+    await game.act('Oľa', 'challenge', 1)
+    expect(await phase()).toEqual(['revealed', 15_000])
+    expect((await game.state()).round).toBe(1)
+  })
+
+  it('po uplynutí času na hádanie kartička prepadne', async () => {
+    await game.endIn(-0.3) // rezerva pre mobil hráča na ťahu
+    expect((await game.state()).turn.endsIn).toBe(0)
+    await game.act('Jano', 'finish_phase', 1)
+    expect((await game.state()).status).toBe('placing')
+
+    await game.endIn(-1.1)
+    await game.act('Jano', 'finish_phase', 2) // iný ťah
+    expect((await game.state()).status).toBe('placing')
+    await game.act('Jano', 'finish_phase', 1)
+    await game.act('Oľa', 'finish_phase', 1) // druhý mobil už nič nezmení
+    const { status, round, turn, players } = await game.state()
+    expect([status, round, turn.position, turn.result.winner]).toEqual(['revealed', 1, null, null])
+    expect(turn.endsIn).toBeGreaterThan(10_000)
+    expect(players.map((p: any) => p.timeline.length)).toEqual([1, 1, 1])
+    await expect(game.act('Eva', 'place_card', 1, 0)).rejects.toThrow('už skončil')
+  })
+
+  it('poloha odoslaná tesne po uplynutí času ešte platí', async () => {
+    await game.noChips()
+    await game.endIn(-1.1)
+    await game.act('Eva', 'place_card', 1, (await game.spots()).right)
+    expect((await game.player('Eva')).timeline).toHaveLength(2)
+  })
+
+  it('oponovanie po uplynutí času uzavrie ktorýkoľvek mobil', async () => {
+    await game.act('Eva', 'place_card', 1, 0)
+    await game.endIn(-0.1)
+    await game.act('Eva', 'finish_phase', 1)
+    expect((await game.state()).status).toBe('revealed')
+  })
+
+  it('ďalej púšťa iba hráč na ťahu, inak to raz prepne čas', async () => {
+    await game.act('Eva', 'skip_turn', 1)
+    await expect(game.act('Jano', 'next_turn', 1)).rejects.toThrow('pustí hráč na ťahu')
+    await game.act('Eva', 'next_turn', 1)
+    expect([(await game.state()).round, await game.active()]).toEqual([2, 'Jano'])
+
+    await game.act('Eva', 'skip_turn', 2)
+    await game.endIn(-0.1)
+    await game.act('Eva', 'finish_phase', 2)
+    await game.act('Oľa', 'finish_phase', 2)
+    expect([(await game.state()).round, await game.active()]).toEqual([3, 'Oľa'])
+  })
+
+  it('keď hráč na ťahu odíde, hra ide sama ďalej', async () => {
+    await game.act('Eva', 'leave_room')
+    expect(await game.state()).toMatchObject({ status: 'revealed', turn: { phaseMs: 15_000 } })
+    await game.endIn(-0.1)
+    await game.act('Jano', 'finish_phase', 1)
+    expect([(await game.state()).status, await game.active()]).toEqual(['placing', 'Jano'])
+  })
+
+  it('po výmene pesničky beží čas odznova', async () => {
+    await game.endIn(5)
+    await game.act('Eva', 'swap_song', 1)
+    expect((await game.state()).turn.endsIn).toBeGreaterThan(80_000)
+    await game.endIn(5)
+    for (const name of ['Eva', 'Jano', 'Oľa']) await game.act(name, 'report_song', 2)
+    const { round, turn } = await game.state()
+    expect(round).toBe(3)
+    expect(turn.endsIn).toBeGreaterThan(80_000)
+  })
+
+  it('po skončení hry už žiadny čas nebeží', async () => {
+    await db.exec(`update rooms set target = 3; insert into private.cards
+      select p.id, (select id from songs s where not exists (select 1 from private.draws d where d.song_id = s.id) limit 1), 0
+      from private.players p where p.name = 'Eva'`)
+    await game.noChips()
+    await game.act('Eva', 'place_card', 1, (await game.spots()).right)
+    const { status, turn } = await game.state()
+    expect([status, turn.endsIn, turn.phaseMs]).toEqual(['finished', null, null])
+    await game.endIn(-5)
+    await game.act('Jano', 'finish_phase', 1)
+    expect((await game.state()).status).toBe('finished')
+  })
+
+  it('ťah rozohraný pred aktualizáciou časovač nemá a dohrá sa', async () => {
+    const forget = () => db.exec('update private.rounds set guess_end = null, reveal_end = null')
+    const rerun = () => db.exec(readFileSync(new URL('../migrations/0004_casovace.sql', import.meta.url), 'utf8'))
+    await forget()
+    await rerun()
+    expect((await game.state()).turn).toMatchObject({ endsIn: null, phaseMs: null })
+    await game.act('Jano', 'finish_phase', 1)
+    expect((await game.state()).status).toBe('placing')
+    await game.act('Eva', 'place_card', 1, 0)
+    await game.act('Jano', 'challenge', 1)
+    await game.act('Oľa', 'challenge', 1)
+
+    // odhalený výsledok časovač dostane, inak by sa hra po odchode Evy zasekla
+    await forget()
+    await game.act('Jano', 'finish_phase', 1)
+    expect((await game.state()).turn).toMatchObject({ endsIn: null, phaseMs: null })
+    await rerun()
+    expect((await game.state()).turn).toMatchObject({ phaseMs: 15_000 })
+  })
+})
+
 describe('priebeh hry', () => {
   it('končí, keď má niekto na osi dohodnutý počet kartičiek, a dá sa hrať znova', async () => {
     await addSongs(Array.from({ length: 25 }, (_, i) => 1965 + i * 2))
@@ -434,8 +600,9 @@ describe('priebeh hry', () => {
     await addSongs([1970, 1975, 1980, 1985, 1990, 1995, 2000, 2005])
     const game = await startedGame()
     for (let round = 1; round <= 5; round++) {
+      const name = await game.active()
       await game.act('Eva', 'skip_turn', round)
-      await game.act('Eva', 'next_turn', round)
+      await game.act(name, 'next_turn', round)
     }
     expect(await game.state()).toMatchObject({ status: 'finished', round: 5 })
   })
@@ -451,9 +618,9 @@ describe('priebeh hry', () => {
 
     const order = []
     for (let round = 1; round <= 4; round++) {
-      await game.act('Jano', 'next_turn', round)
-      const { turn, players } = await game.state()
-      order.push(players.find((p: any) => p.id === turn.player).name)
+      await game.endIn(-1) // Eva už ďalej pustiť nemôže, prepne to čas
+      await game.act('Oľa', 'finish_phase', round)
+      order.push(await game.active())
       await game.act('Jano', 'skip_turn', round + 1)
     }
     expect(order).toEqual(['Jano', 'Oľa', 'Dedo', 'Jano'])

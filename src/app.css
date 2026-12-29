@@ -28,6 +28,7 @@ main {
   width: min(100%, 30rem);
   margin: 0 auto;
   padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(2rem, env(safe-area-inset-bottom));
+  overflow-x: clip; /* otáčaná kartička je na okamih širšia */
 }
 
 /* pri hre treba na počítači miesto pre celú časovú os */
@@ -121,6 +122,12 @@ button:disabled {
 .code {
   letter-spacing: 0.15em;
   text-transform: uppercase;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* iba pre čítačky obrazovky */

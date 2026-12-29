@@ -42,8 +42,10 @@ export interface Turn {
   plays: number
   /** null, kým hráč nepotvrdí polohu alebo ak sa ťah preskočil */
   position: number | null
-  /** koľko milisekúnd ostáva na oponovanie */
+  /** koľko milisekúnd ostáva do konca fázy: hádania, oponovania alebo prezerania výsledku */
   endsIn: number | null
+  /** ako dlho trvá celá fáza */
+  phaseMs: number | null
   challenges: { player: string; position: number }[]
   /** hráči, ktorí ešte môžu oponovať */
   waiting: string[]
@@ -59,6 +61,8 @@ export interface GameState {
   status: 'lobby' | 'placing' | 'challenging' | 'revealed' | 'finished'
   round: number
   target: number
+  /** najviac sekúnd na hádanie */
+  guessSeconds: number
   version: number
   turn: Turn | null
   players: Player[]
@@ -91,7 +95,7 @@ class Game {
   /** kým sa po otvorení stránky obnovuje rozohraná hra */
   restoring = $state(true)
   restoreError = $state('')
-  /** koniec oponovania v čase performance.now(), hodiny mobilov sa totiž líšia */
+  /** koniec fázy v čase performance.now(), hodiny mobilov sa totiž líšia */
   deadline = $state(0)
 
   #seat: Seat | null = null
@@ -130,6 +134,8 @@ class Game {
     await this.#enter({ code })
   }
 
+  /** Zakladateľ v čakárni nastaví, koľko sekúnd je najviac na hádanie. */
+  setGuessTime = (seconds: number) => this.#act('set_guess_time', { p_seconds: seconds })
   start = () => this.#act('start_game')
   playAgain = () => this.#act('play_again')
   place = (position: number, artist: string, title: string) =>
@@ -142,6 +148,7 @@ class Game {
   report = () => this.#actInRound('report_song')
   /** Spoluhráč uzná odpoveď, ktorú hra neuznala. */
   approve = () => this.#actInRound('approve_answer')
+  /** Ďalej púšťa iba hráč na ťahu, inak sa ťah po chvíli prepne sám. */
   next = () => this.#actInRound('next_turn')
   replay = () => this.#actInRound('replay_song')
 
@@ -254,19 +261,21 @@ class Game {
     }
   }
 
-  /** Databáza sama časovač nemá, koniec oponovania jej oznámia mobily. */
+  /** Databáza sama časovač nemá, koniec fázy jej oznámia mobily. */
   #scheduleFinish(state: GameState) {
     clearTimeout(this.#finish)
-    if (state.status !== 'challenging' || state.turn?.endsIn == null) return
+    if (state.turn?.endsIn == null) return
     this.deadline = performance.now() + state.turn.endsIn
     if (!state.me) return
+    // mobil hráča na ťahu ešte stihne odoslať miesto, ktoré má vybraté
+    const grace = state.status === 'placing' ? 1200 : 100
     this.#finish = setTimeout(async () => {
       try {
-        await this.#actInRound('finish_challenge')
+        await this.#actInRound('finish_phase')
       } catch {
         this.#finish = setTimeout(() => void this.#refreshQuietly(), 2000)
       }
-    }, state.turn.endsIn + 100 + Math.random() * 400)
+    }, state.turn.endsIn + grace + Math.random() * 400)
   }
 }
 

@@ -21,13 +21,14 @@
 </script>
 
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
 
   let {
     cards,
     marks = [],
     song = null,
     songAt = 0,
+    follow = false,
     choice = null,
     selected = $bindable(null),
   }: {
@@ -36,6 +37,8 @@
     /** odhalená skladba a miesto, kam patrí */
     song?: Song | null
     songAt?: number
+    /** po odhalení posunúť stránku k osi */
+    follow?: boolean
     /** čo hráč práve ukladá; null, ak si os iba pozerá */
     choice?: 'kartička' | 'žetón' | null
     selected?: number | null
@@ -55,6 +58,8 @@
   let board: HTMLDivElement
   let tray = $state<HTMLButtonElement>()
   let list: HTMLOListElement
+  let flyer = $state<HTMLDivElement>()
+  let held = $state<HTMLDivElement>()
   let drag = $state<{ x: number; y: number; moved: boolean } | null>(null)
   let start = { x: 0, y: 0 }
 
@@ -85,10 +90,13 @@
       return
     }
     const row = getComputedStyle(list).flexDirection === 'row'
-    const passed = [...list.querySelectorAll('[data-card]')].filter((element) => {
-      const box = element.getBoundingClientRect()
-      return row ? box.left + box.width / 2 < x : box.top + box.height / 2 < y
-    }).length
+    const origin = list.getBoundingClientRect()
+    // offsetLeft a offsetTop nevnímajú animáciu, výber sa preto pri rozostupovaní kartičiek nerozkmitá
+    const passed = [...list.querySelectorAll<HTMLElement>('[data-card]')].filter((card) =>
+      row
+        ? origin.left + card.offsetLeft - list.scrollLeft + card.offsetWidth / 2 < x
+        : origin.top + card.offsetTop + card.offsetHeight / 2 < y,
+    ).length
     if (free(passed)) selected = passed
   }
 
@@ -107,6 +115,15 @@
     requestAnimationFrame(scrollAtEdge)
   }
 
+  /** Pustená kartička dosadne z miesta pod prstom tam, kam patrí. */
+  async function drop() {
+    const from = drag?.moved && held ? place(held) : null
+    drag = null
+    if (!from) return
+    await tick()
+    fly(from)
+  }
+
   async function nudge(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       selected = null
@@ -119,13 +136,7 @@
     event.preventDefault()
     let next = selected + step
     while (next >= 0 && next <= cards.length && !free(next)) next += step
-    if (next >= 0 && next <= cards.length) await choose(next)
-  }
-
-  async function choose(position: number) {
-    selected = position
-    await tick()
-    list.querySelector('.ghost')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (next >= 0 && next <= cards.length) selected = next
   }
 
   // Posuvník pod širokou osou. Ten od prehliadača sa na niektorých zariadeniach skrýva.
@@ -141,15 +152,212 @@
     measure()
   })
 
-  // Os začne pri tom, čo je na nej nové: pri odhalenej pesničke alebo pri tipe hráča.
-  onMount(() => {
-    const target = list.querySelector('.fresh') ?? list.querySelector('.mark')
-    if (!target) return
+  const EASE = 'cubic-bezier(0.3, 0, 0.2, 1)'
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  /** pohupovanie kartičky a pluská napovedajú, čo robiť, iba do prvého výberu */
+  let touched = $state(false)
+  $effect(() => {
+    if (selected !== null) touched = true
+  })
+
+  interface Spot {
+    box: DOMRect
+    icon: DOMRect
+  }
+  const place = (element: Element): Spot => ({
+    box: element.getBoundingClientRect(),
+    icon: (element.querySelector('.icon') ?? element).getBoundingClientRect(),
+  })
+
+  /** Kartička preletí z miesta `from` na to, kde práve je. Letí jej kópia, naozajstná už čaká v cieli. */
+  function fly(from: Spot) {
+    const ghost = axis?.querySelector('.ghost')
+    const icon = flyer?.firstElementChild
+    if (!ghost || !flyer || !icon || still()) return
+    const to = place(ghost)
+    if (Math.hypot(from.icon.x - to.icon.x, from.icon.y - to.icon.y) < 2) return
+    const timing = { duration: 280, easing: EASE }
+    const px = (n: number) => `${n}px`
+    for (const element of [flyer, icon]) for (const a of element.getAnimations()) a.cancel()
+    flyer.animate(
+      [from, to].map(({ box }) => ({
+        visibility: 'visible', left: px(box.x), top: px(box.y), width: px(box.width), height: px(box.height),
+      })),
+      timing,
+    )
+    icon.animate(
+      [from, to].map((s) => ({
+        left: px(s.icon.x + s.icon.width / 2 - s.box.x), top: px(s.icon.y + s.icon.height / 2 - s.box.y),
+      })),
+      timing,
+    )
+    for (const a of ghost.getAnimations()) if (a.id === 'hide') a.cancel()
+    ghost.animate([{ opacity: 0 }, { opacity: 0 }], { ...timing, id: 'hide' })
+  }
+
+  /** kde boli kartičky a miesta tesne pred zmenou výberu */
+  let before: { ghost: Spot | null; items: Map<Element, DOMRect> } | null = null
+
+  const items = () => [...list.children]
+  $effect.pre(() => {
+    void selected
+    untrack(() => {
+      if (!list) return
+      const ghost = flyer?.getAnimations().length ? flyer : axis.querySelector('.ghost')
+      before = {
+        ghost: ghost && place(ghost),
+        items: new Map(items().map((item) => [item, item.getBoundingClientRect()])),
+      }
+    })
+  })
+  $effect(() => {
+    void selected
+    untrack(() => {
+      const was = before
+      before = null
+      if (!was) return
+      if (!drag) axis.querySelector('.ghost')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (still()) return
+      // pri ťahaní je kartička pod prstom, preletí až po pustení
+      if (!drag && was.ghost) fly(was.ghost)
+      // ostatné sa plynulo rozostúpia
+      for (const item of items()) for (const a of item.getAnimations()) if (a.id === 'shift') a.cancel()
+      const moves = items().flatMap((item) => {
+        const old = was.items.get(item)
+        if (!old || item.querySelector('.ghost')) return []
+        const now = item.getBoundingClientRect()
+        const [x, y] = [old.x - now.x, old.y - now.y]
+        return Math.hypot(x, y) < 1 ? [] : [{ item, x, y }]
+      })
+      for (const { item, x, y } of moves) {
+        const shift = item.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], {
+          duration: 220, easing: EASE, id: 'shift',
+        })
+        shift.onfinish = measure // posunuté kartičky na chvíľu predĺžia aj obsah osi
+      }
+    })
+  })
+
+  /** Kým sa odhalená kartička nepresunie na správne miesto, pri tipoch ešte nevidno ✓ ani ✕. */
+  let revealing = $state(untrack(() => !!song && !still()))
+  const verdict = (mark: Mark) => (revealing ? null : mark.correct)
+
+  function center(target: Element) {
     const middle = (element: Element) => {
       const box = element.getBoundingClientRect()
       return box.left + box.width / 2
     }
     list.scrollLeft += middle(target) - middle(list)
+  }
+
+  /** Ukáže kartičku tam, kam ju hráč uložil, a potom ju presunie, kam patrí. */
+  function reveal(fresh: HTMLElement) {
+    const guess = list.querySelector('.mark:not(.chip)')
+    // najprv os bez kartičky a s tipom v strede, potom konečný stav; rozdiel je pohyb
+    fresh.style.display = 'none'
+    if (guess) center(guess)
+    const old = new Map(items().map((item) => [item, item.getBoundingClientRect()]))
+    const start = guess?.getBoundingClientRect()
+    fresh.style.display = ''
+    center(fresh)
+    measure()
+    const spots = spotsOf(fresh)
+
+    const wrong = marks.some((m) => !m.chip && m.correct === false)
+    const duration = wrong ? 1250 : 800
+    const wait = wrong ? 0.5 : 0.4 // dovtedy kartička stojí na mieste tipu
+    const animations = items().flatMap((item) => {
+      const now = item.getBoundingClientRect()
+      const from = item === fresh ? start : old.get(item)
+      const x = !from ? 0 : from.x - now.x + (item === fresh ? (from.width - now.width) / 2 : 0)
+      const y = !from ? 0 : from.y - now.y + (item === fresh ? (from.height - now.height) / 2 : 0)
+      const move = `translate(${x}px, ${y}px)`
+      if (item !== fresh) {
+        if (Math.hypot(x, y) < 1) return []
+        return item.animate(
+          [{ transform: move }, { transform: move, offset: wait, easing: EASE }, { transform: 'translate(0, 0)' }],
+          { duration },
+        )
+      }
+      const turn = (angle: number) => `perspective(40rem) rotateX(${angle}deg)`
+      return item.animate(
+        [
+          { transform: `${move} ${turn(-90)}`, opacity: 0, easing: 'ease-out' },
+          { transform: `${move} ${turn(0)}`, opacity: 1, offset: wait * 0.55 },
+          { transform: `${move} ${turn(0)}`, opacity: 1, offset: wait, easing: EASE },
+          { transform: `translate(0, 0) ${turn(0)}`, opacity: 1 },
+        ],
+        { duration },
+      )
+    })
+    for (const a of animations) a.pause()
+    Promise.all(animations.map((a) => a.finished))
+      .then(() => {
+        revealing = false
+        measure()
+      })
+      .catch(() => {}) // zrušené pri odchode zo stránky
+
+    const stop = whenSeen(spots, () => {
+      for (const a of animations) a.play()
+    })
+    return () => {
+      stop()
+      for (const a of animations) a.cancel()
+    }
+  }
+
+  /**
+   * Na mobile býva os pri výsledku pod okrajom. Keď si hráč prečíta, čo to bolo, stránka sa sama
+   * posunie k miestam, o ktoré ide. Ak si ju medzitým posúva alebo na niečo ťuká, nechá ho tak.
+   */
+  function whenSeen(spots: { top: number; bottom: number; goal: number }, start: () => void) {
+    // kraje zakrývajú prilepené popisy a tlačidlo; nová fáza začína vždy hore
+    const [upper, lower] = [48, innerHeight - 128]
+    if (spots.bottom <= lower) {
+      start()
+      return () => {}
+    }
+    const events = ['pointerdown', 'wheel', 'keydown'] as const
+    let busy = false
+    const leaveAlone = () => (busy = true)
+    for (const event of events) addEventListener(event, leaveAlone, { passive: true })
+    const release = () => {
+      for (const event of events) removeEventListener(event, leaveAlone)
+    }
+    let timer = setTimeout(() => {
+      release()
+      if (busy || !follow) return start()
+      // keď sa obe miesta naraz nezmestia, dôležitejšie je to správne
+      const fits = spots.bottom - spots.top <= lower - upper
+      const middle = fits ? (spots.top + spots.bottom) / 2 : spots.goal
+      scrollTo({ top: middle - (upper + lower) / 2, behavior: still() || document.hidden ? 'auto' : 'smooth' })
+      timer = setTimeout(start, 500)
+    }, 1700)
+    return () => {
+      release()
+      clearTimeout(timer)
+    }
+  }
+
+  /** kde na stránke je tip hráča a správne miesto */
+  function spotsOf(fresh: Element) {
+    const boxes = [fresh, list.querySelector('.mark:not(.chip)') ?? fresh].map((e) => e.getBoundingClientRect())
+    return {
+      top: Math.min(...boxes.map((box) => box.top)) + scrollY,
+      bottom: Math.max(...boxes.map((box) => box.bottom)) + scrollY,
+      goal: boxes[0]!.top + boxes[0]!.height / 2 + scrollY,
+    }
+  }
+
+  // Os začne pri tom, čo je na nej nové: pri odhalenej pesničke alebo pri tipe hráča.
+  onMount(() => {
+    const fresh = list.querySelector<HTMLElement>('.fresh')
+    if (fresh && revealing) return reveal(fresh)
+    const target = fresh ?? list.querySelector('.mark')
+    if (target) center(target)
+    if (fresh) return whenSeen(spotsOf(fresh), () => {})
   })
 
   /** kde na jazdci drží ukazovateľ; null, ak ho nedrží */
@@ -183,13 +391,13 @@
 {/snippet}
 
 <div
-  class={['axis', choice === 'žetón' && 'for-token']}
+  class={['axis', choice === 'žetón' && 'for-token', choice && !touched && !drag && 'hint']}
   role="group"
   aria-label="Časová os"
   bind:this={axis}
   onpointermove={move}
-  onpointerup={() => (drag = null)}
-  onpointercancel={() => (drag = null)}
+  onpointerup={drop}
+  onpointercancel={drop}
 >
   {#if choice && selected === null}
     <button
@@ -214,10 +422,15 @@
       {#each slots as { position, card, marks: here } (position)}
         <li class={['slot', choice && 'open', here.length && 'marked']}>
           {#each here as mark (mark.label)}
-            <div class={['mark', mark.chip && 'chip', mark.correct === false && 'wrong']}>
-              <span class="icon" aria-hidden="true">{mark.correct === null ? '?' : mark.correct ? '✓' : '✕'}</span>
+            <div
+              class={[
+                'mark', mark.chip && 'chip', verdict(mark) === false && 'wrong',
+                song ? verdict(mark) !== null && 'judged' : 'landing',
+              ]}
+            >
+              <span class="icon" aria-hidden="true">{verdict(mark) === null ? '?' : verdict(mark) ? '✓' : '✕'}</span>
               <span>{mark.label}</span>
-              {#if mark.correct !== null}<span class="hidden">{mark.correct ? 'správne' : 'nesprávne'}</span>{/if}
+              {#if verdict(mark) !== null}<span class="hidden">{verdict(mark) ? 'správne' : 'nesprávne'}</span>{/if}
             </div>
           {:else}
             {#if choice && selected === position}
@@ -235,8 +448,9 @@
               <button
                 type="button"
                 class="place"
+                style:--order={position}
                 aria-label="Položiť {accusative} {describe(cards, position)}"
-                onclick={() => choose(position)}
+                onclick={() => (selected = position)}
               >
                 <span class="plus">+</span>
               </button>
@@ -261,11 +475,21 @@
       </div>
     {/if}
   </div>
-
-  {#if drag?.moved}
-    <div class={['held', choice === 'žetón' && 'token']} style:left="{drag.x}px" style:top="{drag.y}px" aria-hidden="true">?</div>
-  {/if}
 </div>
+
+<!-- mimo osi: position fixed by sa v nej v starších prehliadačoch počítalo od osi, nie od okna -->
+{#if drag?.moved}
+  <div
+    class={['held', choice === 'žetón' && 'token']}
+    style:left="{drag.x}px"
+    style:top="{drag.y}px"
+    aria-hidden="true"
+    bind:this={held}
+  >?</div>
+{/if}
+{#if choice}
+  <div class={['flyer', choice === 'žetón' && 'token']} aria-hidden="true" bind:this={flyer}><span class="icon">?</span></div>
+{/if}
 
 <style>
   /* Úzka os ide zhora nadol, široká zľava doprava. Rozhoduje miesto, nie druh zariadenia. */
@@ -274,6 +498,7 @@
     display: grid;
     gap: 0.75rem;
     --slot: var(--resin);
+    --toward-axis: 0.375rem;
   }
   .for-token {
     --slot: var(--jay);
@@ -289,6 +514,7 @@
     isolation: isolate;
   }
   ol {
+    position: relative; /* polohy kartičiek (offsetLeft) sa merajú od nej */
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -299,7 +525,7 @@
   /* Pri dlhej zvislej osi držia oba smery na okrajoch obrazovky, kartičky sa posúvajú popod ne. */
   .end {
     position: sticky;
-    z-index: 1;
+    z-index: 2;
     top: 0;
     bottom: 0;
     margin: 0 -0.75rem;
@@ -353,6 +579,8 @@
     overflow-wrap: anywhere;
   }
   .fresh {
+    position: relative;
+    z-index: 1; /* pri presune ide ponad ostatné */
     margin-bottom: 0.5rem;
     background: var(--lichen);
     color: var(--spruce);
@@ -448,7 +676,15 @@
     touch-action: none; /* prst kartičku ťahá, nie posúva stránku */
     user-select: none;
   }
-  .ghost .icon {
+  /* na osi zaberie presne toľko ako voľné miesto, aby sa pri výbere nič neposunulo */
+  .ghost:not(.tray) {
+    min-height: 2.75rem;
+    margin-block: 0.3125rem;
+    padding-block: 0;
+    scroll-margin-block: 3rem 8rem; /* kraje zakrývajú prilepené popisy a tlačidlo */
+  }
+  .ghost .icon,
+  .flyer .icon {
     background: var(--spruce);
     color: var(--resin);
   }
@@ -456,7 +692,8 @@
     border-color: var(--jay);
     background: var(--jay);
   }
-  .ghost.token .icon {
+  .ghost.token .icon,
+  .flyer.token .icon {
     border-radius: 50%;
     color: var(--jay);
   }
@@ -492,6 +729,77 @@
   .held.token {
     border-radius: 50%;
     background: var(--jay);
+  }
+  .flyer {
+    position: fixed;
+    z-index: 10;
+    visibility: hidden; /* ukáže ju iba prelet */
+    border-radius: 0.75rem;
+    background: var(--resin);
+    font-weight: 700;
+    pointer-events: none;
+  }
+  .flyer.token {
+    background: var(--jay);
+  }
+  .flyer .icon {
+    position: absolute;
+    translate: -50% -50%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hint .ghost.tray {
+      animation: nudge 1.8s ease-in-out infinite;
+    }
+    .place {
+      animation: appear 0.2s ease-out;
+    }
+    .hint .place {
+      animation:
+        appear 0.2s ease-out,
+        glow 1.8s ease-in-out calc(0.35s + var(--order) * 0.12s) infinite;
+    }
+    .landing {
+      animation: land 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+    }
+    .judged {
+      transition: opacity 0.25s;
+    }
+    .judged .icon {
+      animation: pop 0.25s ease-out;
+    }
+  }
+  @keyframes nudge {
+    50% {
+      transform: translateY(var(--toward-axis));
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes glow {
+    40% {
+      background-color: color-mix(in srgb, var(--slot) 20%, transparent);
+    }
+    80% {
+      background-color: color-mix(in srgb, var(--moss) 9%, transparent);
+    }
+  }
+  @keyframes land {
+    from {
+      opacity: 0;
+      transform: translateY(-1.25rem);
+    }
+  }
+  @keyframes pop {
+    from {
+      transform: scale(0.5);
+    }
+    60% {
+      transform: scale(1.25);
+    }
   }
 
   @container (min-width: 44rem) {
@@ -564,6 +872,7 @@
       min-height: 3.5rem;
       justify-content: center;
       padding-inline: 1rem;
+      --toward-axis: -0.375rem; /* tu je kartička pod osou */
     }
 
     .card {
@@ -630,6 +939,9 @@
     }
     .ghost:not(.tray) {
       flex: 1;
+      min-height: 0;
+      margin-block: 0;
+      scroll-margin-block: 0;
     }
     .mark {
       min-width: 5.5rem;
