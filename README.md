@@ -7,9 +7,10 @@ Rodinná hudobná hra do prehliadača. Hrá ukážka pesničky a hráč na ťahu
 1. Každý začína jednou náhodnou kartičkou s rokom a dvoma žetónmi. Hráči sa striedajú po ťahoch.
 2. Hráč na ťahu počuje pesničku bez názvu a roku, vyberie jej miesto na svojej osi a potvrdí polohu.
 3. Ak pritom správne napíše interpreta aj názov, získa ďalší žetón, aj keď poloha nesedí. Na diakritike, interpunkcii a drobných chybách nezáleží (`Britny Spirs`, `Koldplay`), pri interpretovi stačí priezvisko. Keď hra odpoveď neuzná, môže ju hneď po odhalení uznať ktorýkoľvek spoluhráč.
-4. Kto má žetón, môže 20 sekúnd oponovať: položí ho na iné miesto osi hráča na ťahu. Na jedno miesto sa zmestí jeden žetón.
-5. Skladba sa odhalí. Ak poloha sedí, kartička ostane hráčovi na ťahu. Ak nie, získa ju na svoju os ten, kto mal žetón na správnom mieste. Inak prepadá. Kto oponoval správne, tomu žetón ostane, ostatným sa minie.
-6. Vyhráva, kto má prvý na osi 10 kartičiek vrátane začiatočnej. Počet sa dá pri založení hry zmeniť.
+4. Ak sa hráčovi na ťahu pesnička nepáči, môže ju za žetón preskočiť a v tom istom ťahu hádať inú. Keď sa pesnička nenačíta a potvrdia to všetci hráči, vymení sa zadarmo.
+5. Kto má žetón, môže 20 sekúnd oponovať: položí ho na iné miesto osi hráča na ťahu. Na jedno miesto sa zmestí jeden žetón.
+6. Skladba sa odhalí. Ak poloha sedí, kartička ostane hráčovi na ťahu. Ak nie, získa ju na svoju os ten, kto mal žetón na správnom mieste. Inak prepadá. Kto oponoval správne, tomu žetón ostane, ostatným sa minie.
+7. Vyhráva, kto má prvý na osi 10 kartičiek vrátane začiatočnej. Počet sa dá pri založení hry zmeniť.
 
 Pri rovnakom roku platí miesto pred aj za. Keď nikto iný nemá žetón, skladba sa odhalí hneď.
 

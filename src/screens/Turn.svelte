@@ -22,6 +22,11 @@
   const mine = $derived(me?.id === active.id)
   const result = $derived(turn.result)
   const waiting = $derived((turn.waiting ?? []).filter((id) => id !== me?.id).map((id) => name(id)).join(', '))
+  // „Nenačítala sa“: hlásenie platí, až keď ho potvrdí každý, kto je v hre
+  const reported = $derived(turn.reported ?? [])
+  const reporters = $derived(room.players.filter((p) => !p.left && reported.includes(p.id)))
+  const missing = $derived(room.players.filter((p) => !p.left && !reported.includes(p.id)))
+  const names = (players: typeof room.players) => players.map((p) => p.name).join(', ')
   const canChallenge = $derived(
     room.status === 'challenging' && !!me && !mine && me.chips > 0 && !room.me?.responded,
   )
@@ -98,6 +103,10 @@
     }
   }
 
+  function swap() {
+    if (window.confirm('Naozaj chceš dať žetón za inú pesničku?')) void run(game.swap)
+  }
+
   function confirm(event: SubmitEvent) {
     event.preventDefault()
     const position = selected
@@ -111,6 +120,33 @@
     {guess || '(nič)'} <span>{ok ? '✓' : '✕'}</span>
     {#if !sameSpelling(guess, truth)}<small>správne {truth}</small>{/if}
   </dd>
+{/snippet}
+
+{#snippet intro(text: string)}
+  <div class="intro">
+    <p>{text}</p>
+    {#if me}
+      <div class="options">
+        {#if mine}
+          <button type="button" disabled={busy || me.chips < 1} onclick={swap}>Preskočiť za žetón</button>
+        {/if}
+        {#if !reported.includes(me.id)}
+          <button type="button" disabled={busy} onclick={() => run(game.report)}>
+            {reporters.length ? 'Nenačítala sa ani mne' : 'Nenačítala sa'}
+          </button>
+        {/if}
+      </div>
+    {/if}
+  </div>
+  {#if reporters.length}
+    <p class="report" role="status">
+      {#if me && reported.includes(me.id)}
+        Keď potvrdia aj ostatní, že sa pesnička nenačítala, pustíme inú. Čaká sa na: {names(missing)}.
+      {:else}
+        Pesnička sa nenačítala ({names(reporters)}). Ak to potvrdia všetci, pustíme inú a nikoho to nestojí žetón.
+      {/if}
+    </p>
+  {/if}
 {/snippet}
 
 {#if result}
@@ -150,7 +186,7 @@
 {:else if room.status === 'placing'}
   {#if mine}
     <form onsubmit={confirm}>
-      <p>Kam na tvojej osi pesnička patrí? Ak ju poznáš, pod osou napíš interpreta a názov.</p>
+      {@render intro('Kam na tvojej osi pesnička patrí? Ak ju poznáš, pod osou napíš interpreta a názov.')}
       <Timeline {cards} choice="kartička" bind:selected />
       <fieldset>
         <legend>Poznáš ju? Za interpreta aj názov je žetón.</legend>
@@ -165,7 +201,7 @@
       </div>
     </form>
   {:else}
-    <p>Počúvaj aj ty. Ak {active.name} podľa teba vyberie zlé miesto, polož žetón na to správne.</p>
+    {@render intro(`Počúvaj aj ty. Ak ${active.name} podľa teba vyberie zlé miesto, polož žetón na to správne.`)}
     <Timeline {cards} />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if room.me?.host}
@@ -259,6 +295,33 @@
     font-size: 1.375rem;
     font-weight: 700;
     line-height: 1.2;
+  }
+  .intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+  }
+  .options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .options button {
+    width: auto;
+    min-height: 2.75rem;
+    padding: 0.25rem 0.875rem;
+    border: 0;
+    background: color-mix(in srgb, var(--moss) 9%, transparent);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .options button:hover:enabled {
+    background: var(--spruce-light);
+  }
+  .report {
+    color: var(--resin);
   }
   fieldset {
     display: grid;

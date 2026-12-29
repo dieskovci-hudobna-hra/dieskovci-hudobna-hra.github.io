@@ -47,6 +47,8 @@ export interface Turn {
   challenges: { player: string; position: number }[]
   /** hráči, ktorí ešte môžu oponovať */
   waiting: string[]
+  /** hráči, ktorým sa pesnička nenačítala; keď to potvrdia všetci, vymení sa */
+  reported: string[]
   /** null, kým sa skladba neodhalí */
   result: Result | null
 }
@@ -135,6 +137,9 @@ class Game {
   /** null znamená, že hráč neoponuje */
   challenge = (position: number | null) => this.#actInRound('challenge', { p_position: position })
   skip = () => this.#actInRound('skip_turn')
+  /** Hráč na ťahu dá žetón za inú pesničku. */
+  swap = () => this.#actInRound('swap_song')
+  report = () => this.#actInRound('report_song')
   /** Spoluhráč uzná odpoveď, ktorú hra neuznala. */
   approve = () => this.#actInRound('approve_answer')
   next = () => this.#actInRound('next_turn')

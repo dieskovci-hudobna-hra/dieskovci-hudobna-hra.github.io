@@ -21,7 +21,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { onMount, tick } from 'svelte'
 
   let {
     cards,
@@ -99,7 +99,7 @@
       const speed = (at: number, from: number, to: number) => (at < from + 60 ? -10 : at > to - 60 ? 10 : 0)
       const row = list.getBoundingClientRect()
       const whole = axis.getBoundingClientRect() // aj s miestom mimo osi
-      if (list.scrollWidth > list.clientWidth) list.scrollLeft += speed(drag.x, row.left, row.right)
+      if (scrollable) list.scrollLeft += speed(drag.x, row.left, row.right)
       // dole je pás s tlačidlom, preto sa posúva skôr
       else if (whole.bottom > innerHeight || whole.top < 0) scrollBy(0, speed(drag.y, 0, innerHeight - 60))
       snap()
@@ -119,7 +119,56 @@
     event.preventDefault()
     let next = selected + step
     while (next >= 0 && next <= cards.length && !free(next)) next += step
-    if (next >= 0 && next <= cards.length) selected = next
+    if (next >= 0 && next <= cards.length) await choose(next)
+  }
+
+  async function choose(position: number) {
+    selected = position
+    await tick()
+    list.querySelector('.ghost')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+
+  // Posuvník pod širokou osou. Ten od prehliadača sa na niektorých zariadeniach skrýva.
+  let width = $state(0)
+  let view = $state.raw({ left: 0, width: 0, full: 0 })
+  const scrollable = $derived(view.full > view.width + 1)
+  function measure() {
+    // pri odchode zo stránky môže zmena veľkosti prísť, až keď os zmizla
+    if (list) view = { left: list.scrollLeft, width: list.clientWidth, full: list.scrollWidth }
+  }
+  $effect(() => {
+    void [width, cards, selected, marks, song]
+    measure()
+  })
+
+  // Os začne pri tom, čo je na nej nové: pri odhalenej pesničke alebo pri tipe hráča.
+  onMount(() => {
+    const target = list.querySelector('.fresh') ?? list.querySelector('.mark')
+    if (!target) return
+    const middle = (element: Element) => {
+      const box = element.getBoundingClientRect()
+      return box.left + box.width / 2
+    }
+    list.scrollLeft += middle(target) - middle(list)
+  })
+
+  /** kde na jazdci drží ukazovateľ; null, ak ho nedrží */
+  let hold: number | null = null
+
+  function holdBar(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (event.button !== 0) return
+    const bar = event.currentTarget.getBoundingClientRect()
+    const thumb = (bar.width * view.width) / view.full
+    const at = event.clientX - bar.left - (bar.width * view.left) / view.full
+    hold = at >= 0 && at <= thumb ? at : thumb / 2 // vedľa jazdca: jazdec skočí pod ukazovateľ
+    event.currentTarget.setPointerCapture(event.pointerId)
+    slideBar(event)
+  }
+
+  function slideBar(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (hold === null) return
+    const bar = event.currentTarget.getBoundingClientRect()
+    list.scrollLeft = ((event.clientX - bar.left - hold) / bar.width) * view.full
   }
 
   // Po presune šípkou vznikne kartička na novom mieste, nech ostane vybratá.
@@ -161,7 +210,7 @@
 
   <div class="board" bind:this={board}>
     <p class="end older">staršie</p>
-    <ol bind:this={list} style:--count={cards.length + 1}>
+    <ol bind:this={list} bind:clientWidth={width} onscroll={measure}>
       {#each slots as { position, card, marks: here } (position)}
         <li class={['slot', choice && 'open', here.length && 'marked']}>
           {#each here as mark (mark.label)}
@@ -188,7 +237,7 @@
                 type="button"
                 class="place"
                 aria-label="Položiť {accusative} {describe(cards, position)}"
-                onclick={() => (selected = position)}
+                onclick={() => choose(position)}
               >
                 <span class="plus">+</span>
               </button>
@@ -200,6 +249,18 @@
       {/each}
     </ol>
     <p class="end newer">novšie</p>
+    {#if scrollable}
+      <div
+        class="bar"
+        aria-hidden="true"
+        onpointerdown={holdBar}
+        onpointermove={slideBar}
+        onpointerup={() => (hold = null)}
+        onpointercancel={() => (hold = null)}
+      >
+        <div class="thumb" style:left="{(100 * view.left) / view.full}%" style:width="{(100 * view.width) / view.full}%"></div>
+      </div>
+    {/if}
   </div>
 
   {#if drag?.moved}
@@ -429,17 +490,45 @@
 
   @container (min-width: 44rem) {
     .board {
+      position: relative;
       grid-template-columns: 1fr auto;
-      padding: 0.75rem 1rem 1rem;
+      padding: 0.75rem 1rem 1.5rem; /* dole je miesto na posuvník, aby os pri ňom neposkočila */
+    }
+    .bar {
+      position: absolute;
+      inset: auto 1rem 0;
+      height: 1.5rem;
+      cursor: pointer;
+      touch-action: none;
+    }
+    .bar::before,
+    .thumb {
+      content: '';
+      position: absolute;
+      top: 0.5rem;
+      height: 0.5rem;
+      border-radius: 0.25rem;
+    }
+    .bar::before {
+      width: 100%;
+      background: rgb(0 0 0 / 0.25);
+    }
+    .thumb {
+      background: var(--moss);
+    }
+    .bar:hover .thumb {
+      background: var(--lichen);
     }
     ol {
       grid-column: 1 / -1;
       flex-direction: row;
       justify-content: safe center;
       align-items: stretch;
-      min-height: 12rem;
+      min-height: 10.5rem;
       padding: 0.3125rem; /* miesto na rámik vybranej kartičky */
       overflow-x: auto;
+      scrollbar-width: none; /* nahrádza ho .bar */
+      scroll-padding-inline: 8rem; /* pri vybranom mieste vidno aj susednú kartičku */
     }
     /* popisy koncov idú nad os, jeden vľavo a druhý vpravo */
     .newer {
@@ -469,7 +558,7 @@
       flex-direction: column;
       justify-content: center;
       gap: 0.5rem;
-      min-width: 5.25rem;
+      min-width: 7.5rem; /* keď sa toľko nezmestí, os sa posúva */
       max-width: 13rem;
       padding: 0.75rem 0.5rem;
       text-align: center;
@@ -479,11 +568,10 @@
     }
     .year {
       width: auto;
-      font-size: clamp(1.375rem, calc(25cqi / var(--count)), 2.25rem);
+      font-size: 2.25rem;
     }
     .song {
       gap: 0.25rem;
-      font-size: clamp(0.75rem, calc(11cqi / var(--count)), 0.9375rem);
       overflow-wrap: break-word;
       text-wrap: balance;
     }
@@ -508,7 +596,7 @@
       flex: 1;
       justify-content: center;
       width: auto;
-      min-width: 1.875rem;
+      min-width: 2.75rem;
       margin: 0 0.1875rem;
       padding: 0;
     }

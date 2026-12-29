@@ -324,8 +324,86 @@ it('aktualizácia sa dá spustiť znova a rozohranú hru nepokazí', async () =>
   await addSongs(Array.from({ length: 25 }, (_, i) => 1965 + i * 2))
   const game = await startedGame()
   const before = await game.state()
-  await db.exec(readFileSync(new URL('../migrations/0002_uznavanie_odpovedi.sql', import.meta.url), 'utf8'))
+  for (const file of ['0002_uznavanie_odpovedi.sql', '0003_vymena_pesnicky.sql']) {
+    await db.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8'))
+  }
   expect(await game.state()).toEqual(before)
+})
+
+describe('výmena pesničky', () => {
+  let game: Awaited<ReturnType<typeof startedGame>>
+  const active = async () => {
+    const { turn, players } = await game.state()
+    return players.find((p: any) => p.id === turn.player).name
+  }
+  beforeEach(async () => {
+    await addSongs(Array.from({ length: 25 }, (_, i) => 1965 + i * 2))
+    game = await startedGame()
+  })
+
+  it('za žetón háda ten istý hráč inú pesničku a potom ide ďalší', async () => {
+    const before = (await game.state()).turn.audio
+    await game.act('Eva', 'swap_song', 1)
+    const { status, round, turn } = await game.state()
+    expect([status, round, await active()]).toEqual(['placing', 2, 'Eva'])
+    expect(turn.audio).not.toBe(before)
+    expect((await game.player('Eva')).chips).toBe(1)
+
+    await expect(game.act('Eva', 'swap_song', 1)).rejects.toThrow('už skončila') // dvojité ťuknutie
+    await expect(game.act('Eva', 'place_card', 1, 0)).rejects.toThrow('už skončil')
+    expect((await game.player('Eva')).chips).toBe(1)
+
+    await game.noChips()
+    await game.act('Eva', 'place_card', 2, (await game.spots()).right)
+    expect((await game.player('Eva')).timeline).toHaveLength(2)
+    await game.act('Eva', 'next_turn', 2)
+    expect(await active()).toBe('Jano')
+  })
+
+  it('za žetón ju vymení iba hráč na ťahu, ktorý žetón má a polohu ešte nepotvrdil', async () => {
+    await expect(game.act('Jano', 'swap_song', 1)).rejects.toThrow('nie si na ťahu')
+    await game.giveChips('Eva', 0)
+    await expect(game.act('Eva', 'swap_song', 1)).rejects.toThrow('Nemáš')
+    await game.giveChips('Eva', 1)
+    await game.act('Eva', 'place_card', 1, 0)
+    await expect(game.act('Eva', 'swap_song', 1)).rejects.toThrow('už skončila')
+    expect((await game.player('Eva')).chips).toBe(1)
+  })
+
+  it('keď iná pesnička nie je, žetón ostane a hra pokračuje', async () => {
+    await db.exec('update songs set active = false')
+    await expect(game.act('Eva', 'swap_song', 1)).rejects.toThrow('posledná')
+    expect(await game.state()).toMatchObject({ status: 'placing', round: 1 })
+    expect((await game.player('Eva')).chips).toBe(2)
+  })
+
+  it('zadarmo sa vymení, až keď všetci potvrdia, že sa nenačítala', async () => {
+    const { turn: { audio }, players } = await game.state()
+    await game.act('Jano', 'report_song', 1)
+    await game.act('Jano', 'report_song', 1) // jeden hráč má iba jeden hlas
+    await game.act('Eva', 'report_song', 1)
+    expect((await game.state()).round).toBe(1)
+    expect((await game.state()).turn.reported.toSorted()).toEqual([players[0].id, players[1].id].toSorted())
+
+    await game.act('Oľa', 'report_song', 1)
+    const { status, round, turn } = await game.state()
+    expect([status, round, await active(), turn.reported]).toEqual(['placing', 2, 'Eva', []])
+    expect(turn.audio).not.toBe(audio)
+    expect((await game.state()).players.map((p: any) => p.chips)).toEqual([2, 2, 2])
+    await expect(game.act('Oľa', 'report_song', 1)).rejects.toThrow('už skončila')
+  })
+
+  it('na hráča, ktorý odišiel, sa pri hlásení nečaká', async () => {
+    await game.act('Eva', 'report_song', 1)
+    await game.act('Jano', 'report_song', 1)
+    await game.act('Oľa', 'leave_room')
+    expect([(await game.state()).round, await active()]).toEqual([2, 'Eva'])
+  })
+
+  it('po potvrdení polohy sa už nenačítaná pesnička hlásiť nedá', async () => {
+    await game.act('Eva', 'place_card', 1, 0)
+    await expect(game.act('Jano', 'report_song', 1)).rejects.toThrow('už skončila')
+  })
 })
 
 describe('priebeh hry', () => {
@@ -438,7 +516,7 @@ describe('prístupy', () => {
   it('názvy, roky ani tokeny sa z prehliadača prečítať nedajú', async () => {
     await addSongs([1980, 1985, 1990, 1995, 2000, 2005, 2010, 2015])
     await startedGame()
-    for (const table of ['public.songs', 'private.rounds', 'private.players', 'private.cards', 'private.draws']) {
+    for (const table of ['public.songs', 'private.rounds', 'private.players', 'private.cards', 'private.draws', 'private.reports']) {
       await expect(as('authenticated', `select * from ${table}`), table).rejects.toThrow('permission denied')
     }
     await expect(as('authenticated', `update public.rooms set round_no = 9`)).rejects.toThrow('permission denied')
