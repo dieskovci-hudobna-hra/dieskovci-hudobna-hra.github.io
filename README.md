@@ -32,33 +32,3 @@ Pri rovnakom roku platí miesto pred aj za. Keď nikto iný nemá žetón, sklad
 | Prihlásenie | jeden spoločný rodinný účet, každý si potom zvolí meno |
 
 Prehliadač nemá prístup k názvom ani rokom skladieb. Polohu aj tipovaný názov vyhodnocuje databáza a skladbu pošle až po odhalení. Celé to je v priečinku [supabase/migrations](supabase/migrations).
-
-## Pridávanie hudby
-
-Treba Node.js a FFmpeg. Používaj iba hudbu, ktorú máš legálne, napríklad z vlastných CD alebo kúpené MP3.
-
-1. V Supabase v **Settings → API Keys** skopíruj tajný kľúč `sb_secret_…` a ulož ho do súboru `.env.hudba` v priečinku projektu. Git tento súbor ignoruje, nikomu ho neposielaj:
-
-   ```sh
-   SUPABASE_URL=https://xxxxxxxx.supabase.co
-   SUPABASE_SECRET_KEY=sb_secret_xxxxxxxx
-   ```
-
-2. Hudobné súbory daj do priečinka `hudba/`. Najlepší názov je `Interpret - Názov.mp3` alebo `1985 - Interpret - Názov.mp3`, inak sa použijú značky v súbore.
-3. Spusti `npm run hudba`. Skladby, ktoré už v hre sú, sa spárujú samy. Pri nových sa rok porovná s MusicBrainz.
-4. Otvor `hudba/zoznam.csv` v tabuľkovom editore. Pri riadkoch `skontroluj` over údaje a stav prepíš na `ok`. Stĺpec `zaciatok` je sekunda, od ktorej sa ukážka strihá.
-5. Spusti `npm run hudba:nahraj`. Nahrajú sa iba riadky so stavom `ok`, prerušené nahrávanie stačí spustiť znova.
-
-Inú ukážku tej istej skladby nahráš tak, že zmeníš `zaciatok` a stav vrátiš na `ok`.
-
-## Vývoj
-
-```sh
-npm install
-cp .env.example .env.local   # doplň adresu projektu, verejný kľúč a e-mail
-npm run dev
-npm test                     # pravidlá hry, netreba Supabase ani Docker
-npm run check                # kontrola typov
-```
-
-Keď v `supabase/migrations/` pribudne nový súbor, treba ho spustiť v Supabase skôr, než sa nasadí nová verzia stránky.

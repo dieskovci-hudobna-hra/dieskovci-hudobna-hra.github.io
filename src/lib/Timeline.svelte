@@ -280,12 +280,14 @@
     --slot: var(--jay);
   }
   .board {
-    display: grid;
-    gap: 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
     min-width: 0;
-    padding: 0.75rem;
+    padding: 0 0.75rem;
     border-radius: 1rem;
-    background: rgb(0 0 0 / 0.16);
+    background: color-mix(in srgb, #000 16%, var(--spruce));
+    isolation: isolate;
   }
   ol {
     display: flex;
@@ -295,10 +297,22 @@
     padding: 0;
     list-style: none;
   }
+  /* Pri dlhej zvislej osi držia oba smery na okrajoch obrazovky, kartičky sa posúvajú popod ne. */
   .end {
-    padding: 0 0.25rem;
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    margin: 0 -0.75rem;
+    padding: 0.5rem 1rem;
+    border-radius: 1rem;
+    background: inherit;
     font-size: 0.9375rem;
     font-weight: 600;
+  }
+  /* pod osou býva prilepený pás s tlačidlom */
+  .axis:has(~ :global(.actions)) .newer {
+    bottom: calc(4rem + max(0.75rem, env(safe-area-inset-bottom)));
   }
   /* staršie do tepla, novšie do chladna, iba náznakom */
   .older {
@@ -491,7 +505,9 @@
   @container (min-width: 44rem) {
     .board {
       position: relative;
+      display: grid;
       grid-template-columns: 1fr auto;
+      gap: 0.5rem;
       padding: 0.75rem 1rem 1.5rem; /* dole je miesto na posuvník, aby os pri ňom neposkočila */
     }
     .bar {
@@ -531,6 +547,11 @@
       scroll-padding-inline: 8rem; /* pri vybranom mieste vidno aj susednú kartičku */
     }
     /* popisy koncov idú nad os, jeden vľavo a druhý vpravo */
+    .end {
+      position: static;
+      margin: 0;
+      padding: 0 0.25rem;
+    }
     .newer {
       grid-area: 1 / 2;
     }

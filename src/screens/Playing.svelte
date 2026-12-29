@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { game, type GameState } from '../lib/game.svelte'
   import Rings from '../lib/Rings.svelte'
   import { sound } from '../lib/sound.svelte'
@@ -30,6 +31,9 @@
     if (sound.enabled && room.turn) void sound.sync(room.turn.audio, room.turn.plays)
   })
 
+  // Z hry sa dá odísť viacerými cestami: tlačidlom, návratom do čakárne alebo v inej karte.
+  onDestroy(() => sound.stop())
+
   const myTurn = $derived(room.status === 'placing' && !!room.me && active?.id === room.me.id)
   $effect(() => {
     if (!myTurn) return
@@ -50,7 +54,6 @@
 
   function leave() {
     if (room.me && !finished && !confirm('Naozaj chceš odísť? Svoje kartičky tým stratíš.')) return
-    sound.stop()
     void game.leave()
   }
 </script>
